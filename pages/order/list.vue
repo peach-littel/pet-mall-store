@@ -15,15 +15,23 @@
 				<!-- 订单头部 -->
 				<view class="order-header">
 					<text class="order-no">订单号：{{ order.orderNo }}</text>
-					<text class="order-status"
-						:style="{ color: getStatusColor(order.orderStatus) }">{{ getStatusText(order.orderStatus) }}</text>
+					<view class="order-status-wrapper">
+						<text class="order-status" :style="{ color: getStatusColor(order.orderStatus) }">
+							{{ getStatusText(order.orderStatus) }}
+						</text>
+						<!-- 已评价标记 -->
+						<text v-if="order.orderStatus === 3 && order.hasCommented" class="comment-tag">已评价</text>
+					</view>
 				</view>
 
 				<!-- 商品列表 -->
 				<view class="order-goods" v-for="item in order.orderItems" :key="item.id" @click="goToDetail(order.id)">
 					<image :src="item.productImg" class="goods-img" />
 					<view class="goods-info">
-						<text class="goods-name">{{ item.productName }}</text>
+						<view class="goods-name-wrapper">
+							<text class="goods-name">{{ item.productName }}</text>
+							<text v-if="item.commented" class="commented-badge">已评价</text>
+						</view>
 						<text class="goods-sku">{{ item.skuName || item.productName }}</text>
 						<view class="goods-bottom">
 							<text class="goods-price">¥{{ item.price }}</text>
@@ -46,8 +54,13 @@
 					<button v-if="order.orderStatus === 1" class="action-btn" @click="contactService">联系客服</button>
 					<button v-if="order.orderStatus === 2" class="action-btn confirm"
 						@click="confirmOrder(order)">确认收货</button>
-					<button v-if="order.orderStatus === 3" class="action-btn comment"
+					<!-- 已完成且未评价时显示评价按钮 -->
+					<button v-if="order.orderStatus === 3 && !order.hasCommented" class="action-btn comment"
 						@click="goToComment(order)">评价</button>
+					<!-- 已完成且已评价时显示已评价（禁用） -->
+					<button v-if="order.orderStatus === 3 && order.hasCommented" class="action-btn commented" disabled>
+						已评价
+					</button>
 					<button class="action-btn" @click="goToDetail(order.id)">查看详情</button>
 				</view>
 			</view>
@@ -71,12 +84,12 @@
 
 <script setup>
 	import {
-		ref,
-		computed
+		ref
 	} from 'vue'
 	import {
 		onShow,
-		onLoad
+		onLoad,
+		onUnload
 	} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
 
@@ -153,14 +166,13 @@
 				pageNum: pageNum.value,
 				pageSize: pageSize.value
 			}
-			// 关键修改：只有当 currentTab 不是 'all' 时才添加 status
 			if (currentTab.value !== 'all') {
 				params.status = currentTab.value
 			}
 
 			const res = await request({
 				url: '/order/myList',
-				data: params // 直接传 params，不要传 { status, pageNum, pageSize }
+				data: params
 			})
 
 			const newList = res.data.records || []
@@ -222,7 +234,6 @@
 							title: '已取消',
 							icon: 'success'
 						})
-						// 关键：刷新当前列表（重置到第一页）
 						await loadOrders(true)
 					} catch (error) {
 						uni.hideLoading()
@@ -265,7 +276,6 @@
 							title: '确认收货成功',
 							icon: 'success'
 						})
-						// 刷新列表
 						await loadOrders(true)
 					} catch (error) {
 						uni.hideLoading()
@@ -308,11 +318,29 @@
 		})
 	}
 
+	// 监听评价成功事件，刷新列表
+	const handleCommentSuccess = () => {
+		console.log('评价成功，刷新订单列表')
+		loadOrders(true)
+	}
+
 	onLoad((options) => {
 		if (options && options.status !== undefined) {
 			currentTab.value = parseInt(options.status)
 		}
 		loadOrders(true)
+		// 添加事件监听
+		uni.$on('commentSuccess', handleCommentSuccess)
+	})
+
+	onShow(() => {
+		// 每次显示页面时刷新
+		loadOrders(true)
+	})
+
+	onUnload(() => {
+		// 移除事件监听
+		uni.$off('commentSuccess')
 	})
 </script>
 
@@ -361,7 +389,8 @@
 
 	.order-scroll {
 		flex: 1;
-		padding: 20rpx;
+		padding: 20rpx 20rpx 0 20rpx;
+		box-sizing: border-box;
 	}
 
 	.order-item {
@@ -369,6 +398,8 @@
 		border-radius: 20rpx;
 		margin-bottom: 20rpx;
 		overflow: hidden;
+		width: 100%;
+		box-sizing: border-box;
 	}
 
 	.order-header {
@@ -379,6 +410,12 @@
 		border-bottom: 1rpx solid #f0f0f0;
 	}
 
+	.order-status-wrapper {
+		display: flex;
+		align-items: center;
+		gap: 12rpx;
+	}
+
 	.order-no {
 		font-size: 26rpx;
 		color: #666;
@@ -387,6 +424,14 @@
 	.order-status {
 		font-size: 26rpx;
 		font-weight: 500;
+	}
+
+	.comment-tag {
+		background-color: #52C41A;
+		color: white;
+		font-size: 20rpx;
+		padding: 4rpx 12rpx;
+		border-radius: 20rpx;
 	}
 
 	.order-goods {
@@ -400,6 +445,7 @@
 		width: 160rpx;
 		height: 160rpx;
 		border-radius: 12rpx;
+		flex-shrink: 0;
 	}
 
 	.goods-info {
@@ -407,16 +453,38 @@
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
+		overflow: hidden;
+	}
+
+	.goods-name-wrapper {
+		display: flex;
+		align-items: center;
+		gap: 12rpx;
 	}
 
 	.goods-name {
 		font-size: 28rpx;
 		font-weight: 500;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.commented-badge {
+		background-color: #52C41A;
+		color: white;
+		font-size: 20rpx;
+		padding: 4rpx 12rpx;
+		border-radius: 20rpx;
+		flex-shrink: 0;
 	}
 
 	.goods-sku {
 		font-size: 24rpx;
 		color: #999;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.goods-bottom {
@@ -486,6 +554,12 @@
 	.action-btn.comment {
 		border-color: #52C41A;
 		color: #52C41A;
+	}
+
+	.action-btn.commented {
+		background-color: #f5f5f5;
+		border-color: #ddd;
+		color: #999;
 	}
 
 	.empty {

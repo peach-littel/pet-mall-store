@@ -3,6 +3,9 @@
 		<!-- 地址列表（选择模式） -->
 		<view class="address-item" v-for="address in addressList" :key="address.id" @click="selectAddress(address)"
 			v-if="isSelectMode">
+			<view class="address-icon">
+				<text class="icon-text">📍</text>
+			</view>
 			<view class="address-info">
 				<view class="address-header">
 					<text class="name">{{ address.name }}</text>
@@ -19,6 +22,9 @@
 
 		<!-- 地址列表（普通模式） -->
 		<view class="address-item" v-for="address in addressList" :key="address.id" v-else>
+			<view class="address-icon">
+				<text class="icon-text">📍</text>
+			</view>
 			<view class="address-info">
 				<view class="address-header">
 					<text class="name">{{ address.name }}</text>
@@ -34,10 +40,13 @@
 			</view>
 		</view>
 
-		<!-- 空状态 -->
+		<!-- 空状态 - 美化后 -->
 		<view class="empty" v-if="!loading && addressList.length === 0">
-			<image src="/static/empty-address.png" class="empty-img" />
-			<text class="empty-text">暂无收货地址</text>
+			<view class="empty-icon-wrapper">
+				<text class="empty-icon">📍</text>
+			</view>
+			<text class="empty-title">暂无收货地址</text>
+			<text class="empty-desc">添加收货地址，轻松购物~</text>
 		</view>
 
 		<!-- 新增地址按钮 -->
@@ -153,8 +162,24 @@
 		padding: 30rpx;
 		margin-bottom: 20rpx;
 		display: flex;
-		justify-content: space-between;
+		align-items: flex-start;
+		gap: 20rpx;
+	}
+
+	/* 地址图标样式 */
+	.address-icon {
+		width: 70rpx;
+		height: 70rpx;
+		background: linear-gradient(135deg, #FFF3E8, #FFE4D6);
+		border-radius: 50%;
+		display: flex;
 		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
+	.icon-text {
+		font-size: 36rpx;
 	}
 
 	.address-info {
@@ -199,6 +224,7 @@
 		display: flex;
 		gap: 24rpx;
 		align-items: center;
+		flex-shrink: 0;
 	}
 
 	.edit-btn {
@@ -216,6 +242,7 @@
 	/* 选择模式样式 */
 	.radio-icon {
 		margin-left: 20rpx;
+		flex-shrink: 0;
 	}
 
 	.radio {
@@ -241,25 +268,49 @@
 		transform: translate(-50%, -50%);
 	}
 
+	/* 空状态样式 - 美化后 */
 	.empty {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		padding: 200rpx 0;
+		padding: 180rpx 60rpx;
+		background-color: #f5f5f5;
+		border-radius: 20rpx;
 	}
 
-	.empty-img {
+	.empty-icon-wrapper {
 		width: 200rpx;
 		height: 200rpx;
+		background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 40rpx;
+		box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.04);
 	}
 
-	.empty-text {
-		margin-top: 30rpx;
+	.empty-icon {
+		font-size: 100rpx;
+		opacity: 0.7;
+	}
+
+	.empty-title {
+		font-size: 32rpx;
+		font-weight: 500;
+		color: #333;
+		margin-bottom: 12rpx;
+	}
+
+	.empty-desc {
+		font-size: 26rpx;
 		color: #999;
-		font-size: 28rpx;
+		margin-bottom: 0;
+		text-align: center;
 	}
 
+	/* 底部新增按钮 */
 	.add-btn {
 		position: fixed;
 		bottom: 30rpx;

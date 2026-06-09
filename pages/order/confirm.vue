@@ -207,7 +207,6 @@
 
 	// 提交订单
 	const submitOrder = async () => {
-		console.log('=== 提交订单 ===')
 
 		if (!selectedAddress.value) {
 			uni.showToast({
@@ -250,7 +249,7 @@
 
 			uni.hideLoading()
 			uni.showToast({
-				title: '订单创建成功',
+				title: '下单成功',
 				icon: 'success',
 				duration: 1000
 			})

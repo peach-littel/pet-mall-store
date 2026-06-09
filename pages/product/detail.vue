@@ -37,6 +37,68 @@
 			<view class="service-item">✅ 正品保证</view>
 		</view>
 
+		<!-- 用户评价区域 -->
+		<view class="comment-section">
+			<view class="section-header">
+				<text class="section-title">用户评价</text>
+				<view class="section-more" @click="goToCommentList" v-if="commentTotal > 0">
+					<text>查看全部{{ commentTotal }}条</text>
+					<image src="/static/enter.png" class="more-arrow" />
+				</view>
+			</view>
+
+			<!-- 有评价时显示评分统计和评价列表 -->
+			<template v-if="commentList.length > 0">
+				<!-- 评分统计 -->
+				<view class="rating-summary">
+					<view class="rating-score">
+						<text class="score-value">{{ avgScore }}</text>
+						<text class="score-total">/5</text>
+					</view>
+					<view class="rating-stars">
+						<text v-for="i in 5" :key="i"
+							:class="['star', i <= Math.floor(avgScore) ? 'active' : '']">★</text>
+					</view>
+					<text class="rating-count">{{ commentTotal }}条评价</text>
+				</view>
+
+				<!-- 评价列表（只显示前3条） -->
+				<view class="comment-item" v-for="comment in commentList.slice(0, 3)" :key="comment.id">
+					<view class="comment-header">
+						<image :src="comment.user?.avatar || '/static/default-avatar.png'" class="comment-avatar" />
+						<view class="comment-user-info">
+							<text class="comment-nickname">{{ comment.user?.nickname || '匿名用户' }}</text>
+							<view class="comment-score">
+								<text v-for="i in 5" :key="i"
+									:class="['star-small', i <= comment.score ? 'active' : '']">★</text>
+							</view>
+						</view>
+						<text class="comment-time">{{ formatTime(comment.createTime) }}</text>
+					</view>
+					<view class="comment-content">
+						<text>{{ comment.content }}</text>
+					</view>
+					<view class="comment-images" v-if="comment.images && comment.images.length > 0">
+						<image v-for="(img, idx) in comment.images" :key="idx" :src="img" mode="aspectFill"
+							@click="previewImageFromComment(idx, comment.images)" />
+					</view>
+				</view>
+
+				<view class="view-more-btn" v-if="commentTotal > 3" @click="goToCommentList">
+					查看全部{{ commentTotal }}条评价
+				</view>
+			</template>
+
+			<!-- 没有评价时显示空状态 -->
+			<template v-else>
+				<view class="empty-comment">
+					<view class="empty-comment-icon">📝</view>
+					<text class="empty-comment-title">暂无评价</text>
+					<text class="empty-comment-desc">该商品还没有用户评价，快来成为第一个评价的人吧~</text>
+				</view>
+			</template>
+		</view>
+
 		<!-- 商品详情 -->
 		<view class="detail-card">
 			<view class="title">商品详情</view>
@@ -135,12 +197,43 @@
 	const cartCount = ref(0)
 	const showSku = ref(false)
 
+	// 评价相关
+	const commentList = ref([])
+	const commentTotal = ref(0)
+	const avgScore = computed(() => {
+		if (commentList.value.length === 0) return '0.0'
+		const total = commentList.value.reduce((sum, item) => sum + item.score, 0)
+		return (total / commentList.value.length).toFixed(1)
+	})
+
 	const selectedSkuText = computed(() => {
 		if (selectedSku.value) {
 			return selectedSku.value.skuName
 		}
 		return ''
 	})
+
+	// 格式化时间（友好显示）
+	const formatTime = (dateTimeStr) => {
+		if (!dateTimeStr) return ''
+
+		const date = new Date(dateTimeStr)
+		if (isNaN(date.getTime())) return ''
+
+		const now = new Date()
+		const diff = Math.floor((now - date) / 1000)
+
+		if (diff < 60) return '刚刚'
+		if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`
+		if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`
+		if (diff < 604800) return `${Math.floor(diff / 86400)}天前`
+
+		const year = date.getFullYear()
+		const month = String(date.getMonth() + 1).padStart(2, '0')
+		const day = String(date.getDate()).padStart(2, '0')
+
+		return `${year}-${month}-${day}`
+	}
 
 	// 预览图片
 	const previewImage = (index) => {
@@ -150,7 +243,15 @@
 		})
 	}
 
-	// 添加浏览记录（修复：使用 product.value 而不是 productInfo.value）
+	// 预览评价中的图片
+	const previewImageFromComment = (index, images) => {
+		uni.previewImage({
+			urls: images,
+			current: index
+		})
+	}
+
+	// 添加浏览记录
 	const addBrowseRecord = async () => {
 		const token = uni.getStorageSync('token')
 		if (!token) {
@@ -180,6 +281,25 @@
 		}
 	}
 
+	// 加载商品评价
+	const loadComments = async () => {
+		try {
+			const res = await request({
+				url: '/comment/list',
+				data: {
+					productId: product.value.id,
+					pageNum: 1,
+					pageSize: 10
+				}
+			})
+			console.log('商品评价列表:', res.data)
+			commentList.value = res.data.records || []
+			commentTotal.value = res.data.total || 0
+		} catch (error) {
+			console.error('加载评价失败', error)
+		}
+	}
+
 	// 加载商品详情
 	const loadProduct = async (id) => {
 		uni.showLoading({
@@ -204,6 +324,9 @@
 
 			// 商品信息加载完成后，保存浏览记录
 			await addBrowseRecord()
+
+			// 加载商品评价
+			await loadComments()
 		} catch (error) {
 			console.error('加载商品失败', error)
 		} finally {
@@ -351,6 +474,13 @@
 		}
 	}
 
+	// 跳转评价列表页
+	const goToCommentList = () => {
+		uni.navigateTo({
+			url: `/pages/comment/list?productId=${product.value.id}`
+		})
+	}
+
 	// 跳转
 	const goToHome = () => {
 		uni.switchTab({
@@ -358,9 +488,8 @@
 		})
 	}
 
-	// 跳转购物车 - 改为弹窗显示
+	// 跳转购物车
 	const goToCart = () => {
-		// 先获取购物车列表
 		uni.showLoading({
 			title: '加载中...',
 			mask: true
@@ -387,7 +516,6 @@
 					return
 				}
 
-				// 构建弹窗内容
 				let totalPrice = 0
 				let itemsHtml = cartList.slice(0, 3).map(item => {
 					totalPrice += item.skuPrice * item.num
@@ -446,6 +574,7 @@
 	.price-card,
 	.sku-card,
 	.service-card,
+	.comment-section,
 	.detail-card {
 		background-color: white;
 		margin-bottom: 20rpx;
@@ -527,6 +656,185 @@
 		gap: 30rpx;
 		font-size: 24rpx;
 		color: #666;
+	}
+
+	/* 评价区域样式 */
+	.section-header {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		margin-bottom: 20rpx;
+	}
+
+	.section-title {
+		font-size: 32rpx;
+		font-weight: bold;
+		color: #333;
+	}
+
+	.section-more {
+		display: flex;
+		align-items: center;
+		gap: 8rpx;
+		font-size: 24rpx;
+		color: #999;
+	}
+
+	.more-arrow {
+		width: 24rpx;
+		height: 24rpx;
+		opacity: 0.6;
+	}
+	
+	/* 空评价状态样式 */
+	.empty-comment {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: 60rpx 40rpx;
+		background-color: #f9f9f9;
+		border-radius: 16rpx;
+	}
+	
+	.empty-comment-icon {
+		font-size: 80rpx;
+		color: #ccc;
+		margin-bottom: 20rpx;
+	}
+	
+	.empty-comment-title {
+		font-size: 28rpx;
+		color: #999;
+		margin-bottom: 12rpx;
+	}
+	
+	.empty-comment-desc {
+		font-size: 24rpx;
+		color: #bbb;
+		text-align: center;
+	}
+
+	.rating-summary {
+		display: flex;
+		align-items: center;
+		gap: 20rpx;
+		padding-bottom: 20rpx;
+		border-bottom: 1rpx solid #f0f0f0;
+		margin-bottom: 20rpx;
+	}
+
+	.rating-score {
+		display: flex;
+		align-items: baseline;
+	}
+
+	.score-value {
+		font-size: 48rpx;
+		font-weight: bold;
+		color: #FF6B35;
+	}
+
+	.score-total {
+		font-size: 28rpx;
+		color: #999;
+	}
+
+	.rating-stars {
+		display: flex;
+		gap: 4rpx;
+	}
+
+	.rating-stars .star {
+		font-size: 28rpx;
+		color: #ddd;
+	}
+
+	.rating-stars .star.active {
+		color: #FFC107;
+	}
+
+	.rating-count {
+		font-size: 24rpx;
+		color: #999;
+	}
+
+	.comment-item {
+		padding: 20rpx 0;
+		border-bottom: 1rpx solid #f0f0f0;
+	}
+
+	.comment-item:last-child {
+		border-bottom: none;
+	}
+
+	.comment-header {
+		display: flex;
+		align-items: center;
+		gap: 16rpx;
+		margin-bottom: 12rpx;
+	}
+
+	.comment-avatar {
+		width: 64rpx;
+		height: 64rpx;
+		border-radius: 50%;
+	}
+
+	.comment-user-info {
+		flex: 1;
+	}
+
+	.comment-nickname {
+		font-size: 26rpx;
+		font-weight: 500;
+		color: #333;
+		display: block;
+	}
+
+	.comment-score {
+		margin-top: 6rpx;
+	}
+
+	.star-small {
+		font-size: 22rpx;
+		color: #ddd;
+		margin-right: 2rpx;
+	}
+
+	.star-small.active {
+		color: #FFC107;
+	}
+
+	.comment-time {
+		font-size: 22rpx;
+		color: #999;
+	}
+
+	.comment-content {
+		font-size: 26rpx;
+		color: #333;
+		line-height: 1.5;
+		margin-bottom: 12rpx;
+	}
+
+	.comment-images {
+		display: flex;
+		gap: 12rpx;
+		flex-wrap: wrap;
+	}
+
+	.comment-images image {
+		width: 160rpx;
+		height: 160rpx;
+		border-radius: 12rpx;
+	}
+
+	.view-more-btn {
+		text-align: center;
+		padding: 20rpx 0 10rpx;
+		font-size: 26rpx;
+		color: #FF6B35;
 	}
 
 	.detail-card .title {

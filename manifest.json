@@ -51,8 +51,6 @@
     /* 小程序特有相关 */
     "mp-weixin" : {
         "appid" : "wx678b3926d3d23958",
-		"cloud": true,
-		"cloudfunctionRoot": "cloudfunctions/",
         "setting" : {
             "urlCheck" : false,
             "es6" : true,

@@ -1,11 +1,6 @@
 <template>
 	<view class="login">
-		<view class="top-decoration">
-			<view class="circle circle-1"></view>
-			<view class="circle circle-2"></view>
-			<view class="circle circle-3"></view>
-		</view>
-
+		<!-- Logo区域 -->
 		<view class="logo-area">
 			<image src="/static/logo.png" class="logo" mode="aspectFit" />
 			<text class="app-name">宠物资讯</text>
@@ -13,44 +8,40 @@
 		</view>
 
 		<!-- 历史账号列表 -->
-		<view class="account-list" v-if="accounts.length > 0">
-			<view class="section-title">最近登录</view>
-			<view v-for="account in accounts" :key="account.type + (account.phone || account.openid)"
-				class="account-item" @click="quickLogin(account)">
-				<!-- <view class="account-icon">
-					<text>{{ account.type === 'phone' ? '📱' : '💬' }}</text>
-				</view> -->
-				<view class="account-info">
-					<text class="account-name">{{ account.type === 'phone' ? account.phone : (account.nickname || '微信用户') }}</text>
-					<text class="account-type">{{ account.type === 'phone' ? '手机号登录' : '微信登录' }}</text>
-				</view>
-				<view class="delete-btn" @click.stop="deleteAccount(account)">
-					<text>🗑️</text>
+		<view class="account-section" v-if="accounts.length > 0">
+			<view class="account-list">
+				<view v-for="account in accounts" :key="account.type + (account.phone || account.openid)"
+					class="account-item" @click="quickLogin(account)">
+					<view class="account-avatar">
+						<image 
+							:src="account.avatar || '/static/default-avatar.png'" 
+							class="avatar-img"
+							mode="aspectFill"
+						/>
+					</view>
+					<view class="account-info">
+						<text class="account-name">{{ account.type === 'phone' ? formatPhone(account.phone) : (account.nickname || '微信用户') }}</text>
+					</view>
+					<view class="account-badge">
+						<text class="badge-text">{{ account.type === 'phone' ? '手机' : '微信' }}</text>
+					</view>
 				</view>
 			</view>
 		</view>
 
-		<!-- 其他登录方式 -->
-		<view class="other-login" v-if="accounts.length > 0">
-			<view class="divider">
-				<text class="line"></text>
-				<text class="text">其他登录方式</text>
-				<text class="line"></text>
-			</view>
-		</view>
-
+		<!-- 登录按钮 -->
 		<view class="button-group">
 			<button class="login-btn wechat-btn" open-type="getUserInfo" @getuserinfo="onGetUserInfo">
-				<image src="/static/icon/wechat.png" class="btn-icon" />
-				<text>微信一键登录</text>
+				<!-- <image src="/static/icon/wechat.png" class="btn-icon" mode="aspectFit" /> -->
+				<text>微信登录</text>
 			</button>
 
 			<button class="login-btn phone-btn" @click="goToPhoneLogin">
-				<text class="btn-icon">📱</text>
 				<text>手机号登录</text>
 			</button>
 		</view>
 
+		<!-- 用户协议 -->
 		<view class="agree-area">
 			<view class="checkbox-wrapper" @click="agreeChecked = !agreeChecked">
 				<view :class="['checkbox', agreeChecked ? 'checked' : '']">
@@ -79,16 +70,23 @@
 		getAccounts,
 		deleteAccount as removeAccount,
 		saveAccount,
-		ACCOUNT_TYPE
+		getDeviceId
 	} from '@/utils/account'
 
 	const agreeChecked = ref(false)
 	const accounts = ref([])
 
+	// 格式化手机号
+	const formatPhone = (phone) => {
+		if (!phone || phone.length !== 11) return phone
+		return phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2')
+	}
+
 	// 加载历史账号
 	const loadAccounts = () => {
-		accounts.value = getAccounts()
-		console.log('历史账号:', accounts.value)
+		const allAccounts = getAccounts()
+		const currentDeviceId = getDeviceId()
+		accounts.value = allAccounts.filter(acc => acc.deviceId === currentDeviceId)
 	}
 
 	// 快速登录
@@ -111,16 +109,16 @@
 				url: '/user/quickLogin',
 				method: 'POST',
 				data: {
-					userId: account.userId,
+					userId: Number(account.userId),
 					type: account.type
 				}
 			})
 
 			if (res.code === 200) {
-				// 更新账号最后登录时间
 				saveAccount({
 					...account,
-					lastLoginTime: new Date().toISOString()
+					lastLoginTime: new Date().toISOString(),
+					deviceId: getDeviceId()
 				})
 
 				uni.setStorageSync('token', res.data.token)
@@ -145,36 +143,19 @@
 					title: res.msg || '登录失败',
 					icon: 'none'
 				})
-				// 如果登录失败，删除该账号
 				removeAccount(account)
 				loadAccounts()
 			}
 		} catch (error) {
 			uni.hideLoading()
-			console.error('快速登录失败', error)
+			console.error('快速登录失败:', error)
 			uni.showToast({
 				title: '登录失败',
 				icon: 'none'
 			})
+			removeAccount(account)
+			loadAccounts()
 		}
-	}
-
-	// 删除账号
-	const deleteAccount = (account) => {
-		uni.showModal({
-			title: '提示',
-			content: '确定要删除这个账号吗？',
-			success: (res) => {
-				if (res.confirm) {
-					removeAccount(account)
-					loadAccounts()
-					uni.showToast({
-						title: '已删除',
-						icon: 'success'
-					})
-				}
-			}
-		})
 	}
 
 	// 微信登录
@@ -212,16 +193,12 @@
 		})
 	}
 
-	// 监听账号刷新事件
 	onLoad(() => {
-		// 监听来自手机号登录和微信登录页面的刷新事件
 		uni.$on('refreshAccounts', () => {
-			console.log('收到刷新账号事件')
 			loadAccounts()
 		})
 	})
 
-	// 页面卸载时移除监听
 	onUnload(() => {
 		uni.$off('refreshAccounts')
 	})
@@ -234,121 +211,79 @@
 <style scoped>
 	.login {
 		min-height: 100vh;
-		background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-		position: relative;
+		background: #f5f5f5;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		padding: 80rpx 60rpx 120rpx;
+		padding: 120rpx 60rpx 60rpx;
 		box-sizing: border-box;
 	}
 
-	.top-decoration {
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		height: 500rpx;
-		overflow: hidden;
-	}
-
-	.circle {
-		position: absolute;
-		border-radius: 50%;
-		background: rgba(255, 255, 255, 0.08);
-	}
-
-	.circle-1 {
-		width: 400rpx;
-		height: 400rpx;
-		top: -150rpx;
-		left: -150rpx;
-	}
-
-	.circle-2 {
-		width: 300rpx;
-		height: 300rpx;
-		top: 100rpx;
-		right: -100rpx;
-	}
-
-	.circle-3 {
-		width: 200rpx;
-		height: 200rpx;
-		bottom: -50rpx;
-		left: 30%;
-	}
-
+	/* Logo区域 */
 	.logo-area {
 		text-align: center;
-		z-index: 1;
-		margin-bottom: 40rpx;
+		margin-bottom: 80rpx;
 	}
 
 	.logo {
-		width: 140rpx;
-		height: 140rpx;
-		margin-bottom: 20rpx;
-		border-radius: 36rpx;
-		box-shadow: 0 16rpx 32rpx rgba(0, 0, 0, 0.1);
+		width: 120rpx;
+		height: 120rpx;
+		margin-bottom: 24rpx;
+		border-radius: 32rpx;
 	}
 
 	.app-name {
 		display: block;
-		font-size: 48rpx;
+		font-size: 44rpx;
 		font-weight: bold;
-		color: white;
+		color: #333;
 		margin-bottom: 12rpx;
-		letter-spacing: 2rpx;
 	}
 
 	.slogan {
 		font-size: 24rpx;
-		color: rgba(255, 255, 255, 0.75);
-	}
-
-	/* 历史账号列表样式 */
-	.account-list {
-		width: 100%;
-		background-color: rgba(255, 255, 255, 0.95);
-		border-radius: 32rpx;
-		margin-top: 40rpx;
-		overflow: hidden;
-		z-index: 1;
-		backdrop-filter: blur(10px);
-		box-shadow: 0 8rpx 32rpx rgba(0, 0, 0, 0.1);
-	}
-
-	.section-title {
-		font-size: 28rpx;
 		color: #999;
-		padding: 24rpx 30rpx;
-		border-bottom: 1rpx solid #f0f0f0;
-		background-color: white;
+	}
+
+	/* 历史账号列表 */
+	.account-section {
+		width: 100%;
+		margin-bottom: 60rpx;
+	}
+
+	.account-list {
+		display: flex;
+		flex-direction: column;
+		gap: 16rpx;
 	}
 
 	.account-item {
 		display: flex;
 		align-items: center;
-		padding: 24rpx 30rpx;
-		border-bottom: 1rpx solid #f5f5f5;
-		transition: background-color 0.2s;
+		gap: 24rpx;
+		background: white;
+		padding: 20rpx 24rpx;
+		border-radius: 24rpx;
+		box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.04);
+		transition: all 0.2s;
 	}
 
 	.account-item:active {
-		background-color: #f9f9f9;
+		background: #f5f5f5;
+		transform: scale(0.98);
 	}
 
-	.account-icon {
+	.account-avatar {
 		width: 80rpx;
 		height: 80rpx;
-		background: linear-gradient(135deg, #FFF3E8, #FFE4D6);
 		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		font-size: 44rpx;
-		margin-right: 24rpx;
+		overflow: hidden;
+		background: #eee;
+	}
+
+	.avatar-img {
+		width: 100%;
+		height: 100%;
 	}
 
 	.account-info {
@@ -359,91 +294,63 @@
 		font-size: 30rpx;
 		font-weight: 500;
 		color: #333;
-		display: block;
 	}
 
-	.account-type {
-		font-size: 24rpx;
+	.account-badge {
+		background: #f0f0f0;
+		padding: 8rpx 16rpx;
+		border-radius: 20rpx;
+	}
+
+	.badge-text {
+		font-size: 22rpx;
 		color: #999;
-		margin-top: 8rpx;
-		display: block;
 	}
 
-	.delete-btn {
-		padding: 20rpx;
-		font-size: 36rpx;
-		opacity: 0.5;
-	}
-
-	/* 其他登录方式 */
-	.other-login {
-		width: 100%;
-		margin: 30rpx 0 20rpx;
-		z-index: 1;
-	}
-
-	.divider {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.divider .line {
-		width: 120rpx;
-		height: 1rpx;
-		background-color: rgba(255, 255, 255, 0.3);
-	}
-
-	.divider .text {
-		color: rgba(255, 255, 255, 0.7);
-		font-size: 26rpx;
-		margin: 0 24rpx;
-	}
-
+	/* 登录按钮组 */
 	.button-group {
 		width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: 24rpx;
-		z-index: 1;
-		margin-top: 20rpx;
 	}
-
+	
 	.login-btn {
 		width: 100%;
 		height: 96rpx;
-		border-radius: 60rpx;
+		border-radius: 48rpx;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: 16rpx;
 		font-size: 30rpx;
 		font-weight: 500;
 		border: none;
 		margin: 0;
+		line-height: 1;
+		padding: 0;
+		box-sizing: border-box;
 	}
-
-	.wechat-btn {
-		background: linear-gradient(135deg, #07C160, #06AD56);
-		color: white;
-		box-shadow: 0 8rpx 20rpx rgba(7, 193, 96, 0.3);
-	}
-
-	.phone-btn {
-		background: rgba(255, 255, 255, 0.2);
-		backdrop-filter: blur(10px);
-		color: white;
-		border: 2rpx solid rgba(255, 255, 255, 0.3);
-	}
-
+	
 	.btn-icon {
-		width: 44rpx;
-		height: 44rpx;
-		font-size: 40rpx;
+		width: 40rpx;
+		height: 40rpx;
+		display: block;           /* 确保图标也是块级元素 */
+	}
+	
+	.wechat-btn {
+		background: #07C160;
+		color: white;
+	}
+	
+	.phone-btn {
+		background: white;
+		color: #333;
+		border: 1rpx solid #ddd;
 	}
 
+	/* 用户协议 */
 	.agree-area {
-		position: absolute;
+		position: fixed;
 		bottom: 50rpx;
 		left: 0;
 		right: 0;
@@ -452,23 +359,23 @@
 		justify-content: center;
 		gap: 8rpx;
 		font-size: 24rpx;
-		color: rgba(255, 255, 255, 0.7);
+		color: #999;
 	}
 
 	.checkbox-wrapper {
-		width: 36rpx;
-		height: 36rpx;
+		width: 32rpx;
+		height: 32rpx;
 	}
 
 	.checkbox {
-		width: 32rpx;
-		height: 32rpx;
-		border: 2rpx solid rgba(255, 255, 255, 0.6);
-		border-radius: 8rpx;
+		width: 28rpx;
+		height: 28rpx;
+		border: 2rpx solid #ccc;
+		border-radius: 6rpx;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background: rgba(255, 255, 255, 0.1);
+		background: white;
 	}
 
 	.checkbox.checked {
@@ -478,12 +385,16 @@
 
 	.check-mark {
 		color: white;
-		font-size: 20rpx;
+		font-size: 18rpx;
 		font-weight: bold;
 	}
 
 	.link-text {
-		color: white;
-		text-decoration: underline;
+		color: #FF6B35;
+		text-decoration: none;
+	}
+
+	.agree-text {
+		color: #999;
 	}
 </style>

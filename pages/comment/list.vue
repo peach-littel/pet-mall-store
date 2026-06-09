@@ -19,14 +19,19 @@
 						<text v-for="i in 5" :key="i" :class="['star', i <= comment.score ? 'active' : '']">★</text>
 					</view>
 				</view>
-				<text class="time">{{ comment.createTime }}</text>
+				<text class="time">{{ formatTime(comment.createTime) }}</text>
 			</view>
 			<view class="comment-content">
 				<text>{{ comment.content }}</text>
 			</view>
 			<view class="comment-images" v-if="comment.images && comment.images.length > 0">
-				<image v-for="(img, idx) in comment.images" :key="idx" :src="img" mode="aspectFill"
-					@click="previewImage(idx, comment.images)" />
+				<image 
+				  v-for="(img, idx) in comment.images.split(',')" 
+				  :key="idx" 
+				  :src="img" 
+				  mode="aspectFill"
+				  @click="previewImage(idx, comment.images.split(','))"
+				/>
 			</view>
 			<view class="comment-footer">
 				<text class="sku">{{ comment.product?.name || '商品' }}</text>
@@ -82,6 +87,35 @@
 	const loading = ref(false)
 	const noMore = ref(false)
 
+	// 格式化时间（友好显示）
+	const formatTime = (dateTimeStr) => {
+		if (!dateTimeStr) return ''
+		
+		const date = new Date(dateTimeStr)
+		if (isNaN(date.getTime())) return ''
+		
+		const now = new Date()
+		const diff = Math.floor((now - date) / 1000) // 相差秒数
+		
+		// 1分钟内：刚刚
+		if (diff < 60) return '刚刚'
+		// 1小时内：X分钟前
+		if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`
+		// 24小时内：X小时前
+		if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`
+		// 7天内：X天前
+		if (diff < 604800) return `${Math.floor(diff / 86400)}天前`
+		
+		// 超过7天：显示具体日期
+		const year = date.getFullYear()
+		const month = String(date.getMonth() + 1).padStart(2, '0')
+		const day = String(date.getDate()).padStart(2, '0')
+		const hours = String(date.getHours()).padStart(2, '0')
+		const minutes = String(date.getMinutes()).padStart(2, '0')
+		
+		return `${year}-${month}-${day} ${hours}:${minutes}`
+	}
+
 	// 加载评价列表
 	const loadComments = async (reset = false) => {
 		if (loading.value) return
@@ -112,6 +146,7 @@
 				url: '/comment/list',
 				data: params
 			})
+			console.log('评价列表返回数据:', res.data)
 
 			const newList = res.data.records || []
 			if (reset) {
@@ -129,6 +164,11 @@
 		} finally {
 			loading.value = false
 		}
+	}
+	
+	// 图片加载失败时使用默认头像
+	const onImageError = (e) => {
+	  e.target.src = '/static/default-avatar.png'
 	}
 
 	// 评分筛选

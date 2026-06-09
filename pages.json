@@ -181,6 +181,14 @@
 				"navigationBarTitleText": "浏览记录",
 				"enablePullDownRefresh": false
 			}
+		},
+		{
+			"path": "pages/agreement/index",
+			"style": {
+				"navigationBarTitleText": "协议",
+				"navigationBarBackgroundColor": "#ffffff",
+				"navigationBarTextStyle": "black"
+			}
 		}
 	],
 	"globalStyle": {

@@ -1,8 +1,8 @@
 <template>
 	<view class="browse-page">
-		<!-- 删除这行：<uni-nav-bar title="浏览记录" left-icon="back" @click-left="goBack" fixed status-bar /> -->
+		<!--<uni-nav-bar title="浏览记录" left-icon="back" @click-left="goBack" fixed status-bar /> -->
 
-		<!-- 内容区域，不需要 marginTop -->
+		<!-- 内容区域-->
 		<scroll-view scroll-y class="content" @scrolltolower="onReachBottom" :lower-threshold="100">
 			<!-- 加载状态 -->
 			<view v-if="loading && browseList.length === 0" class="loading-container">
