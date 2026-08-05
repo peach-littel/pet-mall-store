@@ -1,14 +1,21 @@
 <template>
 	<view class="product-detail">
-		<!-- 轮播图 -->
-		<swiper class="swiper" :autoplay="true" circular :indicator-dots="true" indicator-color="rgba(0,0,0,0.3)"
-			indicator-active-color="#FF6B35">
-			<swiper-item v-for="(img, index) in product.images" :key="index">
-				<image :src="img" mode="aspectFill" class="swiper-img" @click="previewImage(index)" />
-			</swiper-item>
-		</swiper>
+		<!-- 轮播图区域 -->
+		<view class="swiper-wrapper">
+			<swiper class="swiper" :autoplay="true" circular :indicator-dots="true" indicator-color="rgba(0,0,0,0.3)"
+				indicator-active-color="#FF6B35">
+				<swiper-item v-for="(img, index) in product.images" :key="index">
+					<image :src="img" mode="aspectFill" class="swiper-img" @click="previewImage(index)" />
+				</swiper-item>
+			</swiper>
+			<!-- 分享悬浮按钮 -->
+			<view class="share-btn" @click="handleShare">
+				<text class="share-icon">📤</text>
+				<text class="share-text">分享</text>
+			</view>
+		</view>
 
-		<!-- 价格区域 -->
+		<!-- 价格卡片 -->
 		<view class="price-card">
 			<view class="price-row">
 				<text class="price">¥{{ product.price }}</text>
@@ -23,14 +30,14 @@
 			<text class="product-title">{{ product.title }}</text>
 		</view>
 
-		<!-- 规格选择 -->
+		<!-- 规格选择卡片 -->
 		<view class="sku-card" @click="showSkuPopup">
 			<text class="label">已选</text>
 			<text class="value">{{ selectedSkuText || '请选择规格' }}</text>
 			<image src="/static/enter.png" class="arrow" />
 		</view>
 
-		<!-- 服务保障 -->
+		<!-- 服务保障栏 -->
 		<view class="service-card">
 			<view class="service-item">🚚 全国包邮</view>
 			<view class="service-item">🔄 7天无理由退货</view>
@@ -47,9 +54,8 @@
 				</view>
 			</view>
 
-			<!-- 有评价时显示评分统计和评价列表 -->
 			<template v-if="commentList.length > 0">
-				<!-- 评分统计 -->
+				<!-- 评分汇总 -->
 				<view class="rating-summary">
 					<view class="rating-score">
 						<text class="score-value">{{ avgScore }}</text>
@@ -62,10 +68,10 @@
 					<text class="rating-count">{{ commentTotal }}条评价</text>
 				</view>
 
-				<!-- 评价列表（只显示前3条） -->
+				<!-- 评价列表 仅展示前3条 -->
 				<view class="comment-item" v-for="comment in commentList.slice(0, 3)" :key="comment.id">
 					<view class="comment-header">
-						<image :src="comment.user?.avatar || '/static/default-avatar.png'" class="comment-avatar" />
+						<image :src="getImageUrl(comment.user?.avatar)" class="comment-avatar" />
 						<view class="comment-user-info">
 							<text class="comment-nickname">{{ comment.user?.nickname || '匿名用户' }}</text>
 							<view class="comment-score">
@@ -78,9 +84,9 @@
 					<view class="comment-content">
 						<text>{{ comment.content }}</text>
 					</view>
-					<view class="comment-images" v-if="comment.images && comment.images.length > 0">
-						<image v-for="(img, idx) in comment.images" :key="idx" :src="img" mode="aspectFill"
-							@click="previewImageFromComment(idx, comment.images)" />
+					<view class="comment-images" v-if="comment.images">
+						<image v-for="(img, idx) in getCommentImages(comment.images)" :key="idx" :src="getImageUrl(img)"
+							mode="aspectFill" @click="previewImageFromComment(idx, getCommentImages(comment.images))" />
 					</view>
 				</view>
 
@@ -89,7 +95,7 @@
 				</view>
 			</template>
 
-			<!-- 没有评价时显示空状态 -->
+			<!-- 评价空状态 -->
 			<template v-else>
 				<view class="empty-comment">
 					<view class="empty-comment-icon">📝</view>
@@ -99,47 +105,86 @@
 			</template>
 		</view>
 
-		<!-- 商品详情 -->
-		<view class="detail-card">
-			<view class="title">商品详情</view>
-			<rich-text :nodes="product.content" class="content" v-if="product.content" />
-			<image v-for="(img, index) in product.detailImgs" :key="index" :src="img" mode="widthFix"
-				class="detail-img" />
+		<!-- 商家店铺入口 -->
+		<view class="merchant-entry" v-if="product.merchantId" @click="goToMerchantShop">
+			<view class="merchant-left">
+				<view class="merchant-avatar-wrapper">
+					<image :src="product.merchantAvatar || '/static/default-shop.png'" class="merchant-avatar"
+						mode="aspectFill" />
+					<view class="merchant-badge">店铺</view>
+				</view>
+				<view class="merchant-info">
+					<view class="merchant-name-row">
+						<text class="merchant-name">{{ product.merchantName || '官方自营' }}</text>
+						<view class="merchant-verified">✓ 已认证</view>
+					</view>
+					<view class="merchant-stats">
+						<text class="stat-item">⭐评分 {{ product.merchantAvgRating?.toFixed(1) || '0.0' }}</text>
+						<text class="stat-divider">|</text>
+						<text class="stat-item">📦 好评率 {{ product.merchantGoodRate?.toFixed(1) || 0 }}%</text>
+					</view>
+				</view>
+			</view>
+			<view class="merchant-right">
+				<text class="merchant-btn">进店逛逛</text>
+				<text class="merchant-arrow">›</text>
+			</view>
 		</view>
 
-		<!-- 底部操作栏 -->
+		<!-- 商品详情区域 -->
+		<view class="detail-card">
+			<view class="title">商品详情</view>
+			<view v-if="contentLoaded && parsedContent.length > 0" class="custom-content">
+				<block v-for="(item, index) in parsedContent" :key="index">
+					<text v-if="item.type === 'text'" class="content-text">{{ item.value }}</text>
+					<image v-else-if="item.type === 'image'" :src="item.value" mode="widthFix" class="content-image"
+						@click="previewContentImage(index)" />
+				</block>
+			</view>
+			<view class="empty-detail" v-else-if="contentLoaded && parsedContent.length === 0">
+				<text class="empty-text">暂无商品详情</text>
+			</view>
+			<view class="empty-detail" v-else>
+				<text class="empty-text">加载中...</text>
+			</view>
+		</view>
+
+		<!-- 底部固定操作栏 -->
 		<view class="footer">
 			<view class="action-item" @click="goToHome">
 				<text class="action-icon">🏠</text>
 				<text class="action-text">首页</text>
 			</view>
-			<view class="action-item" @click="goToCart">
-				<text class="action-icon">🛒</text>
-				<text class="action-text">购物车</text>
-				<view class="cart-badge" v-if="cartCount > 0">{{ cartCount > 99 ? '99+' : cartCount }}</view>
-			</view>
 			<view class="action-item" @click="toggleCollect">
 				<text class="action-icon">{{ isCollected ? '❤️' : '🤍' }}</text>
 				<text class="action-text">{{ isCollected ? '已收藏' : '收藏' }}</text>
 			</view>
-			<button class="cart-btn" @click="addToCart">加入购物车</button>
-			<button class="buy-btn" @click="buyNow">立即购买</button>
+			<view class="action-item" v-if="!isMerchant || (isMerchant && product.merchantId !== getUserId())"
+				@click="contactMerchant">
+				<text class="action-icon">💬</text>
+				<text class="action-text">联系商家</text>
+			</view>
+			<template v-if="!isMerchant">
+				<button class="cart-btn" @click="addToCart">加入购物车</button>
+				<button class="buy-btn" @click="buyNow">立即购买</button>
+			</template>
+			<template v-else>
+				<view class="merchant-tip">⚠️ 商家无法购买</view>
+			</template>
 		</view>
 
-		<!-- SKU选择弹窗（自定义遮罩） -->
+		<!-- SKU底部弹窗 -->
 		<view class="sku-mask" v-if="showSku" @click="closeSkuPopup">
 			<view class="sku-popup" @click.stop>
 				<view class="popup-header">
-					<image :src="product.coverImg" class="sku-img" />
+					<image :src="currentSkuImage" class="sku-img" @click="previewSkuImage" />
 					<view class="sku-price-info">
 						<text class="sku-price">¥{{ selectedSku?.skuPrice || product.price }}</text>
 						<text class="sku-stock">库存 {{ selectedSku?.skuStock || 0 }}件</text>
 					</view>
 					<view class="close-btn" @click="closeSkuPopup">×</view>
 				</view>
-
 				<scroll-view class="sku-list" scroll-y>
-					<!-- 直接显示SKU列表 -->
 					<view class="sku-section">
 						<text class="sku-label">选择规格</text>
 						<view class="sku-options">
@@ -151,7 +196,6 @@
 						</view>
 					</view>
 				</scroll-view>
-
 				<view class="quantity-section">
 					<text class="label">数量</text>
 					<view class="quantity-control">
@@ -160,10 +204,16 @@
 						<view class="btn" @click="updateQuantity(1)">+</view>
 					</view>
 				</view>
-
 				<button class="confirm-btn" @click="confirmSku">确定</button>
 			</view>
 		</view>
+	</view>
+
+	<!-- 可拖拽悬浮购物车 -->
+	<view v-if="!isMerchant" class="float-cart" @touchstart="onTouchStart($event)" @touchmove="onTouchMove($event)"
+		@touchend="onTouchEnd($event)" :style="{ top: floatY + 'px', right: floatRight + 'px' }">
+		<text class="float-cart-icon">🛒</text>
+		<view class="float-cart-badge" v-if="cartCount > 0">{{ cartCount > 99 ? '99+' : cartCount }}</view>
 	</view>
 </template>
 
@@ -173,10 +223,20 @@
 		computed
 	} from 'vue'
 	import {
-		onLoad
+		onLoad,
+		onShow,
+		onUnload
 	} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
+	import {
+		getImageUrl
+	} from '@/utils/image'
+	import {
+		sendMessage,
+		createSession
+	} from '@/api/chat'
 
+	// 商品基础数据
 	const product = ref({
 		id: null,
 		name: '',
@@ -185,7 +245,6 @@
 		marketPrice: 0,
 		coverImg: '',
 		images: [],
-		content: '',
 		stock: 0,
 		sales: 0,
 		skuList: []
@@ -196,8 +255,9 @@
 	const isCollected = ref(false)
 	const cartCount = ref(0)
 	const showSku = ref(false)
+	const parsedContent = ref([])
 
-	// 评价相关
+	// 评价数据
 	const commentList = ref([])
 	const commentTotal = ref(0)
 	const avgScore = computed(() => {
@@ -206,64 +266,217 @@
 		return (total / commentList.value.length).toFixed(1)
 	})
 
-	const selectedSkuText = computed(() => {
-		if (selectedSku.value) {
-			return selectedSku.value.skuName
+	// 详情富文本
+	const contentLoaded = ref(false)
+	// 悬浮购物车拖拽
+	const floatY = ref(300)
+	const floatRight = ref(20)
+	const startY = ref(0)
+	const startFloatY = ref(0)
+	const isDragging = ref(false)
+	const touchStartTime = ref(0)
+	const windowHeight = ref(0)
+	const footerHeight = ref(120)
+	const FLOAT_CART_POSITION_KEY = 'float_cart_position'
+	const WELCOME_KEY_PREFIX = 'welcome_sent_merchant_'
+
+	// 加载本地悬浮窗位置
+	const loadFloatPosition = () => {
+		try {
+			const saved = uni.getStorageSync(FLOAT_CART_POSITION_KEY)
+			if (saved) {
+				const position = typeof saved === 'string' ? JSON.parse(saved) : saved
+				if (position.y) floatY.value = position.y
+				if (position.right) floatRight.value = position.right
+			}
+		} catch (e) {
+			console.log('读取悬浮窗位置失败', e)
 		}
-		return ''
+	}
+	// 持久化悬浮窗位置
+	const saveFloatPosition = () => {
+		try {
+			uni.setStorageSync(FLOAT_CART_POSITION_KEY, JSON.stringify({
+				y: floatY.value,
+				right: floatRight.value
+			}))
+		} catch (e) {
+			console.log('保存悬浮窗位置失败', e)
+		}
+	}
+
+	// 获取屏幕尺寸
+	const getWindowInfo = () => {
+		const info = uni.getWindowInfo()
+		windowHeight.value = info.windowHeight
+		loadFloatPosition()
+		setTimeout(() => {
+			uni.createSelectorQuery().select('.footer').boundingClientRect(res => {
+				footerHeight.value = res?.[0]?.height || 120
+			}).exec()
+		}, 250)
+	}
+
+	// 拖拽逻辑
+	const onTouchStart = (e) => {
+		e.stopPropagation()
+		e.preventDefault()
+		const touch = e.touches[0]
+		if (!touch) return
+		startY.value = touch.clientY
+		startFloatY.value = floatY.value
+		isDragging.value = false
+		touchStartTime.value = Date.now()
+	}
+	const onTouchMove = (e) => {
+		e.stopPropagation()
+		e.preventDefault()
+		const touch = e.touches[0]
+		if (!touch) return
+		const deltaY = touch.clientY - startY.value
+		const newY = startFloatY.value + deltaY
+		const bottomLimit = windowHeight.value - footerHeight.value - 20
+		floatY.value = Math.max(20, Math.min(newY, bottomLimit))
+		isDragging.value = true
+	}
+	const onTouchEnd = (e) => {
+		e.stopPropagation()
+		const duration = Date.now() - touchStartTime.value
+		const isClick = !isDragging.value && duration < 300
+		if (isClick) goToCart()
+		if (isDragging.value) saveFloatPosition()
+		isDragging.value = false
+	}
+
+	// 判断商家身份
+	const isMerchant = computed(() => {
+		try {
+			const userStr = uni.getStorageSync('userInfo')
+			if (!userStr) return false
+			const user = JSON.parse(userStr)
+			return user.role === 1
+		} catch {
+			return false
+		}
+	})
+	const getUserId = () => {
+		try {
+			const userStr = uni.getStorageSync('userInfo')
+			return userStr ? JSON.parse(userStr).id : null
+		} catch {
+			return null
+		}
+	}
+
+	// 解析评论图片
+	const getCommentImages = (images) => {
+		if (!images) return []
+		if (typeof images === 'string') {
+			try {
+				const arr = JSON.parse(images)
+				return Array.isArray(arr) ? arr : [images]
+			} catch {
+				return images.includes(',') ? images.split(',').filter(Boolean) : [images]
+			}
+		}
+		return Array.isArray(images) ? images : []
+	}
+
+	// 富文本解析
+	const parseRichText = (html) => {
+		if (!html) return []
+		const result = []
+		const imgList = []
+		const regImg = /<img[^>]+src=["']([^"']+)["']/gi
+		let match
+		while ((match = regImg.exec(html))) imgList.push(match[1].trim())
+		const text = html.replace(/<[^>]+>/g, '').trim()
+		if (text) result.push({
+			type: 'text',
+			value: text
+		})
+		imgList.forEach(url => result.push({
+			type: 'image',
+			value: url
+		}))
+		return result
+	}
+
+	// 图片预览
+	const previewContentImage = (index) => {
+		const urls = parsedContent.value.filter(i => i.type === 'image').map(i => i.value)
+		if (!urls.length) return uni.showToast({
+			title: '暂无图片',
+			icon: 'none'
+		})
+		let current = 0
+		const imgArr = parsedContent.value.filter(i => i.type === 'image')
+		const item = parsedContent.value[index]
+		if (item?.type === 'image') current = imgArr.findIndex(i => i.value === item.value)
+		uni.previewImage({
+			urls,
+			current,
+			indicator: 'number'
+		})
+	}
+
+	// 加载商品详情图文
+	const loadProductContent = async (id) => {
+		try {
+			const res = await request({
+				url: `/product/content/${id}`
+			})
+			const content = res.data || ''
+			parsedContent.value = parseRichText(content)
+		} catch (err) {
+			parsedContent.value = []
+		} finally {
+			contentLoaded.value = true
+		}
+	}
+
+	// 计算选中规格文案
+	const selectedSkuText = computed(() => selectedSku.value?.skuName || '')
+	const currentSkuImage = computed(() => {
+		return selectedSku.value?.skuImg || product.value.images?.[0] || product.value.coverImg || ''
 	})
 
-	// 格式化时间（友好显示）
-	const formatTime = (dateTimeStr) => {
-		if (!dateTimeStr) return ''
-
-		const date = new Date(dateTimeStr)
+	// 时间格式化
+	const formatTime = (str) => {
+		if (!str) return ''
+		const date = new Date(str)
 		if (isNaN(date.getTime())) return ''
-
 		const now = new Date()
 		const diff = Math.floor((now - date) / 1000)
-
 		if (diff < 60) return '刚刚'
 		if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`
 		if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`
 		if (diff < 604800) return `${Math.floor(diff / 86400)}天前`
-
-		const year = date.getFullYear()
-		const month = String(date.getMonth() + 1).padStart(2, '0')
-		const day = String(date.getDate()).padStart(2, '0')
-
-		return `${year}-${month}-${day}`
+		return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 	}
 
-	// 预览图片
-	const previewImage = (index) => {
+	// 图片预览公共方法
+	const previewImage = (index) => uni.previewImage({
+		urls: product.value.images,
+		current: index
+	})
+	const previewImageFromComment = (index, list) => {
+		const urls = list.map(img => getImageUrl(img))
 		uni.previewImage({
-			urls: product.value.images,
-			current: index
+			urls,
+			current: index,
+			indicator: 'number'
 		})
 	}
+	const previewSkuImage = () => currentSkuImage.value && uni.previewImage({
+		urls: [currentSkuImage.value],
+		current: 0
+	})
 
-	// 预览评价中的图片
-	const previewImageFromComment = (index, images) => {
-		uni.previewImage({
-			urls: images,
-			current: index
-		})
-	}
-
-	// 添加浏览记录
+	// 浏览记录、评价、商品详情加载
 	const addBrowseRecord = async () => {
 		const token = uni.getStorageSync('token')
-		if (!token) {
-			console.log('用户未登录，不保存浏览记录')
-			return
-		}
-
-		if (!product.value.id) {
-			console.log('商品ID不存在')
-			return
-		}
-
+		if (!token || !product.value.id) return
 		try {
 			await request({
 				url: '/browse/add',
@@ -271,17 +484,12 @@
 				data: {
 					productId: product.value.id,
 					productName: product.value.name,
-					productImage: product.value.coverImg || product.value.images?.[0] || '',
+					productImage: product.value.images?.[0] || product.value.coverImg,
 					productPrice: product.value.price
 				}
 			})
-			console.log('浏览记录保存成功', product.value.id)
-		} catch (error) {
-			console.error('添加浏览记录失败', error)
-		}
+		} catch (err) {}
 	}
-
-	// 加载商品评价
 	const loadComments = async () => {
 		try {
 			const res = await request({
@@ -292,160 +500,98 @@
 					pageSize: 10
 				}
 			})
-			console.log('商品评价列表:', res.data)
 			commentList.value = res.data.records || []
 			commentTotal.value = res.data.total || 0
-		} catch (error) {
-			console.error('加载评价失败', error)
-		}
+		} catch (err) {}
 	}
-
-	// 加载商品详情
 	const loadProduct = async (id) => {
 		uni.showLoading({
-			title: '加载中...',
+			title: '加载中',
 			mask: true
 		})
 		try {
 			const res = await request({
 				url: `/product/detail/${id}`
 			})
-			product.value = res.data
-			if (product.value.coverImg) {
-				product.value.images = [product.value.coverImg, ...(product.value.images || [])]
+			const data = res.data
+			product.value = data
+			// 商家权限校验
+			const userInfo = JSON.parse(uni.getStorageSync('userInfo') || '{}')
+			if (userInfo.role === 1 && data.merchantId !== userInfo.id) {
+				uni.hideLoading()
+				uni.showToast({
+					title: '无权查看',
+					icon: 'none'
+				})
+				return setTimeout(() => uni.navigateBack(), 1500)
+			}
+			// 图片兼容处理
+			if (!product.value.images?.length) {
+				try {
+					const arr = JSON.parse(product.value.coverImg)
+					product.value.images = Array.isArray(arr) ? arr : [product.value.coverImg]
+				} catch {
+					product.value.images = [product.value.coverImg]
+				}
 			}
 			skuList.value = product.value.skuList || []
-
-			// 默认选中第一个SKU
-			if (skuList.value.length > 0) {
+			if (skuList.value.length) {
 				selectedSku.value = skuList.value[0]
 				quantity.value = 1
 			}
-
-			// 商品信息加载完成后，保存浏览记录
-			await addBrowseRecord()
-
-			// 加载商品评价
-			await loadComments()
-		} catch (error) {
-			console.error('加载商品失败', error)
+			await Promise.all([addBrowseRecord(), loadComments()])
+			loadProductContent(id)
+		} catch (err) {
+			console.error('商品加载失败', err)
 		} finally {
 			uni.hideLoading()
 		}
 	}
 
-	// 检查收藏状态
+	// 页面跳转
+	const goToMerchantShop = () => {
+		if (!product.value.merchantId) return uni.showToast({
+			title: '暂无商家',
+			icon: 'none'
+		})
+		uni.navigateTo({
+			url: `/pages/merchant/shop?merchantId=${product.value.merchantId}`
+		})
+	}
+	const goToCommentList = () => uni.navigateTo({
+		url: `/pages/comment/list?productId=${product.value.id}`
+	})
+	const goToHome = () => uni.switchTab({
+		url: '/pages/index/index'
+	})
+	const goToCart = () => {
+		if (isMerchant.value) return uni.showToast({
+			title: '商家不可使用购物车',
+			icon: 'none'
+		})
+		uni.switchTab({
+			url: '/pages/cart/index'
+		})
+	}
+
+	// 收藏、购物车、购买、规格弹窗
 	const checkCollect = async (id) => {
 		try {
 			const res = await request({
 				url: `/collect/isCollect?productId=${id}`
 			})
 			isCollected.value = res.data
-		} catch (error) {
-			console.error('检查收藏失败', error)
-		}
+		} catch {}
 	}
-
-	// 加载购物车数量
 	const loadCartCount = async () => {
+		if (isMerchant.value) return cartCount.value = 0
 		try {
 			const res = await request({
 				url: '/cart/list'
 			})
 			cartCount.value = (res.data || []).reduce((sum, item) => sum + item.num, 0)
-		} catch (error) {
-			console.error('加载购物车失败', error)
-		}
+		} catch {}
 	}
-
-	// 显示SKU弹窗
-	const showSkuPopup = () => {
-		showSku.value = true
-	}
-
-	// 关闭SKU弹窗
-	const closeSkuPopup = () => {
-		showSku.value = false
-	}
-
-	// 选择SKU
-	const selectSku = (sku) => {
-		selectedSku.value = sku
-		quantity.value = 1
-	}
-
-	// 更新数量
-	const updateQuantity = (delta) => {
-		const newVal = quantity.value + delta
-		const maxStock = selectedSku.value?.skuStock || product.value.stock || 999
-		if (newVal >= 1 && newVal <= maxStock) {
-			quantity.value = newVal
-		} else if (newVal > maxStock) {
-			uni.showToast({
-				title: `库存不足，最多购买${maxStock}件`,
-				icon: 'none'
-			})
-		}
-	}
-
-	// 确认SKU
-	const confirmSku = () => {
-		if (!selectedSku.value) {
-			uni.showToast({
-				title: '请选择规格',
-				icon: 'none'
-			})
-			return
-		}
-		closeSkuPopup()
-	}
-
-	// 加入购物车
-	const addToCart = async () => {
-		if (!selectedSku.value) {
-			showSkuPopup()
-			return
-		}
-
-		try {
-			await request({
-				url: '/cart/add',
-				method: 'POST',
-				data: {
-					productId: product.value.id,
-					skuId: selectedSku.value.id,
-					num: quantity.value
-				}
-			})
-			uni.showToast({
-				title: '已加入购物车',
-				icon: 'success'
-			})
-			loadCartCount()
-		} catch (error) {
-			console.error('加入购物车失败', error)
-		}
-	}
-
-	// 立即购买
-	const buyNow = () => {
-		if (!selectedSku.value) {
-			showSkuPopup()
-			return
-		}
-
-		console.log('立即购买参数:', {
-			skuId: selectedSku.value.id,
-			num: quantity.value,
-			productId: product.value.id
-		})
-
-		uni.navigateTo({
-			url: `/pages/order/confirm?skuId=${selectedSku.value.id}&num=${quantity.value}&productId=${product.value.id}`
-		})
-	}
-
-	// 切换收藏
 	const toggleCollect = async () => {
 		try {
 			if (isCollected.value) {
@@ -469,101 +615,163 @@
 					icon: 'success'
 				})
 			}
-		} catch (error) {
-			console.error('收藏操作失败', error)
+		} catch {
+			uni.showToast({
+				title: '操作失败',
+				icon: 'none'
+			})
 		}
 	}
 
-	// 跳转评价列表页
-	const goToCommentList = () => {
+	const showSkuPopup = () => showSku.value = true
+	const closeSkuPopup = () => showSku.value = false
+	const selectSku = (sku) => {
+		selectedSku.value = sku
+		quantity.value = 1
+	}
+	const updateQuantity = (delta) => {
+		const maxStock = selectedSku.value?.skuStock || product.value.stock || 999
+		const newNum = quantity.value + delta
+		if (newNum >= 1 && newNum <= maxStock) quantity.value = newNum
+		else if (newNum > maxStock) uni.showToast({
+			title: `最多购买${maxStock}件`,
+			icon: 'none'
+		})
+	}
+	const confirmSku = () => {
+		if (!selectedSku.value) return uni.showToast({
+			title: '请选择规格',
+			icon: 'none'
+		})
+		closeSkuPopup()
+	}
+
+	const addToCart = async () => {
+		if (isMerchant.value) return uni.showToast({
+			title: '商家不可加入购物车',
+			icon: 'none'
+		})
+		if (!selectedSku.value) return showSkuPopup()
+		try {
+			await request({
+				url: '/cart/add',
+				method: 'POST',
+				data: {
+					productId: product.value.id,
+					skuId: selectedSku.value.id,
+					num: quantity.value
+				}
+			})
+			uni.showToast({
+				title: '加入购物车成功',
+				icon: 'success'
+			})
+			loadCartCount()
+		} catch {
+			uni.showToast({
+				title: '添加失败',
+				icon: 'none'
+			})
+		}
+	}
+	const buyNow = () => {
+		if (isMerchant.value) return uni.showToast({
+			title: '商家无法下单',
+			icon: 'none'
+		})
+		if (!selectedSku.value) return showSkuPopup()
 		uni.navigateTo({
-			url: `/pages/comment/list?productId=${product.value.id}`
+			url: `/pages/order/confirm?skuId=${selectedSku.value.id}&num=${quantity.value}&productId=${product.value.id}`
 		})
 	}
 
-	// 跳转
-	const goToHome = () => {
-		uni.switchTab({
-			url: '/pages/index/index'
+	// 联系商家会话
+	const contactMerchant = async () => {
+		if (isMerchant.value) return uni.showToast({
+			title: '商家无法发起聊天',
+			icon: 'none'
 		})
-	}
-
-	// 跳转购物车
-	const goToCart = () => {
+		const merchantId = product.value.merchantId
+		if (!merchantId) return uni.showToast({
+			title: '暂无商家',
+			icon: 'none'
+		})
+		const userId = getUserId()
 		uni.showLoading({
-			title: '加载中...',
-			mask: true
+			title: '连接会话中'
 		})
-		request({
-				url: '/cart/list'
-			})
-			.then(res => {
-				uni.hideLoading()
-				const cartList = res.data || []
-				if (cartList.length === 0) {
-					uni.showModal({
-						title: '购物车',
-						content: '购物车还是空的，去逛逛吧~',
-						confirmText: '去逛逛',
-						success: (modalRes) => {
-							if (modalRes.confirm) {
-								uni.switchTab({
-									url: '/pages/index/index'
-								})
-							}
-						}
+		try {
+			const res = await createSession(userId, merchantId)
+			if (res.code === 200) {
+				const sessionId = res.data.sessionId
+				const key = `${WELCOME_KEY_PREFIX}${merchantId}_${userId}`
+				if (!uni.getStorageSync(key)) {
+					const shopInfo = await request({
+						url: `/merchant/info/${merchantId}`
 					})
-					return
+					const name = shopInfo.data?.shopName || '商家'
+					await sendMessage({
+						sessionId,
+						senderId: merchantId,
+						receiverId: userId,
+						messageType: 1,
+						content: `您好~我是${name}商家，请问有什么可以帮您？🤗`
+					})
+					uni.setStorageSync(key, true)
 				}
-
-				let totalPrice = 0
-				let itemsHtml = cartList.slice(0, 3).map(item => {
-					totalPrice += item.skuPrice * item.num
-					return `${item.productName} x${item.num}  ¥${item.skuPrice * item.num}`
-				}).join('\n')
-
-				if (cartList.length > 3) {
-					itemsHtml += `\n...共${cartList.length}件商品`
-				}
-
-				uni.showModal({
-					title: `购物车 (${cartList.length}件商品)`,
-					content: `${itemsHtml}\n\n总计：¥${totalPrice.toFixed(2)}`,
-					confirmText: '去结算',
-					cancelText: '继续逛逛',
-					success: (modalRes) => {
-						if (modalRes.confirm) {
-							uni.switchTab({
-								url: '/pages/cart/index'
-							})
-						}
-					}
+				uni.navigateTo({
+					url: `/pages/chat/detail?partnerId=${merchantId}&partnerName=${encodeURIComponent('商家')}`
 				})
+			}
+		} catch {
+			uni.showToast({
+				title: '会话创建失败',
+				icon: 'none'
 			})
-			.catch(err => {
-				uni.hideLoading()
-				console.error('获取购物车失败', err)
-			})
+		} finally {
+			uni.hideLoading()
+		}
 	}
 
+	// 分享
+	const handleShare = () => uni.showToast({
+		title: '点击右上角分享按钮',
+		icon: 'none'
+	})
+	const onShareAppMessage = () => ({
+		title: product.value.name || '好物推荐',
+		path: `/pages/product/detail?id=${product.value.id}`,
+		imageUrl: product.value.images?.[0] || product.value.coverImg
+	})
+
+	// 生命周期
 	onLoad((options) => {
 		const id = options.id
 		if (id) {
+			getWindowInfo()
 			loadProduct(id)
 			checkCollect(id)
 			loadCartCount()
 		}
 	})
+	onShow(() => loadFloatPosition())
+	onUnload(() => saveFloatPosition())
 </script>
 
 <style scoped>
+	/* 全局基础规范 */
 	.product-detail {
-		padding-bottom: 120rpx;
-		background-color: #f5f5f5;
+		background-color: #f5f5f7;
+		padding-bottom: 130rpx;
+	}
+
+	/* 轮播图 */
+	.swiper-wrapper {
+		position: relative;
 	}
 
 	.swiper {
-		height: 600rpx;
+		height: 680rpx;
 	}
 
 	.swiper-img {
@@ -571,157 +779,202 @@
 		height: 100%;
 	}
 
+	.share-btn {
+		position: absolute;
+		top: 36rpx;
+		right: 36rpx;
+		z-index: 10;
+		display: flex;
+		align-items: center;
+		gap: 8rpx;
+		padding: 14rpx 24rpx;
+		background: rgba(0, 0, 0, 0.45);
+		backdrop-filter: blur(8rpx);
+		border-radius: 60rpx;
+		color: #fff;
+	}
+
+	.share-icon {
+		font-size: 30rpx;
+	}
+
+	.share-text {
+		font-size: 24rpx;
+	}
+
+	/* 卡片通用统一样式 */
 	.price-card,
 	.sku-card,
 	.service-card,
 	.comment-section,
 	.detail-card {
-		background-color: white;
+		background: #ffffff;
 		margin-bottom: 20rpx;
-		padding: 24rpx;
+		padding: 30rpx;
 	}
 
 	.price-card {
-		border-radius: 0 0 20rpx 20rpx;
+		border-radius: 0 0 28rpx 28rpx;
 	}
 
+	.sku-card,
+	.service-card {
+		border-radius: 20rpx;
+	}
+
+	.comment-section,
+	.detail-card {
+		border-radius: 20rpx;
+	}
+
+	/* 价格区域 */
 	.price-row {
 		display: flex;
 		align-items: baseline;
 		flex-wrap: wrap;
-		gap: 12rpx;
+		gap: 16rpx;
 	}
 
 	.price {
+		font-size: 50rpx;
+		font-weight: 700;
 		color: #FF6B35;
-		font-size: 44rpx;
-		font-weight: bold;
 	}
 
 	.market-price {
+		font-size: 28rpx;
 		color: #999;
-		font-size: 26rpx;
 		text-decoration: line-through;
 	}
 
 	.sales-info {
 		margin-left: auto;
-		font-size: 24rpx;
-		color: #999;
+		font-size: 26rpx;
+		color: #888;
 	}
 
 	.divider {
-		margin: 0 8rpx;
+		margin: 0 10rpx;
+		color: #ddd;
 	}
 
 	.product-name {
-		font-size: 32rpx;
-		font-weight: bold;
-		margin: 16rpx 0 8rpx;
+		font-size: 36rpx;
+		font-weight: 600;
+		color: #111;
+		margin: 20rpx 0 10rpx;
 		display: block;
+		line-height: 1.35;
 	}
 
 	.product-title {
+		font-size: 28rpx;
 		color: #666;
-		font-size: 26rpx;
+		line-height: 1.5;
 		display: block;
 	}
 
-	.sku-card,
-	.service-card {
+	/* 规格选择 */
+	.sku-card {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
 	}
 
 	.sku-card .label {
-		color: #999;
 		font-size: 28rpx;
+		color: #999;
 	}
 
 	.sku-card .value {
 		flex: 1;
-		margin-left: 24rpx;
-		color: #333;
-		font-size: 28rpx;
+		margin-left: 26rpx;
+		font-size: 30rpx;
+		color: #222;
 	}
 
 	.sku-card .arrow {
-		width: 32rpx;
-		height: 32rpx;
+		width: 34rpx;
+		height: 34rpx;
+		opacity: 0.55;
 	}
 
+	/* 服务保障 */
 	.service-card {
 		display: flex;
-		gap: 30rpx;
-		font-size: 24rpx;
-		color: #666;
+		justify-content: space-around;
+		gap: 20rpx;
 	}
 
-	/* 评价区域样式 */
+	.service-item {
+		font-size: 26rpx;
+		color: #555;
+		display: flex;
+		align-items: center;
+	}
+
+	/* 评价模块 */
 	.section-header {
 		display: flex;
 		justify-content: space-between;
-		align-items: baseline;
-		margin-bottom: 20rpx;
+		align-items: center;
+		margin-bottom: 26rpx;
 	}
 
 	.section-title {
-		font-size: 32rpx;
-		font-weight: bold;
-		color: #333;
+		font-size: 34rpx;
+		font-weight: 600;
+		color: #111;
 	}
 
 	.section-more {
 		display: flex;
 		align-items: center;
 		gap: 8rpx;
-		font-size: 24rpx;
+		font-size: 26rpx;
 		color: #999;
 	}
 
 	.more-arrow {
-		width: 24rpx;
-		height: 24rpx;
-		opacity: 0.6;
+		width: 26rpx;
+		height: 26rpx;
+		opacity: 0.5;
 	}
-	
-	/* 空评价状态样式 */
+
 	.empty-comment {
+		padding: 70rpx 20rpx;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
-		padding: 60rpx 40rpx;
-		background-color: #f9f9f9;
-		border-radius: 16rpx;
+		background: #f9f9fa;
+		border-radius: 20rpx;
 	}
-	
+
 	.empty-comment-icon {
-		font-size: 80rpx;
-		color: #ccc;
-		margin-bottom: 20rpx;
+		font-size: 90rpx;
+		color: #dcdcdc;
+		margin-bottom: 24rpx;
 	}
-	
+
 	.empty-comment-title {
-		font-size: 28rpx;
-		color: #999;
+		font-size: 30rpx;
+		color: #888;
 		margin-bottom: 12rpx;
 	}
-	
+
 	.empty-comment-desc {
-		font-size: 24rpx;
+		font-size: 26rpx;
 		color: #bbb;
 		text-align: center;
+		line-height: 1.5;
 	}
 
 	.rating-summary {
 		display: flex;
 		align-items: center;
-		gap: 20rpx;
-		padding-bottom: 20rpx;
-		border-bottom: 1rpx solid #f0f0f0;
-		margin-bottom: 20rpx;
+		gap: 24rpx;
+		padding-bottom: 24rpx;
+		border-bottom: 1rpx solid #efefef;
+		margin-bottom: 24rpx;
 	}
 
 	.rating-score {
@@ -730,13 +983,13 @@
 	}
 
 	.score-value {
-		font-size: 48rpx;
-		font-weight: bold;
+		font-size: 52rpx;
+		font-weight: 700;
 		color: #FF6B35;
 	}
 
 	.score-total {
-		font-size: 28rpx;
+		font-size: 30rpx;
 		color: #999;
 	}
 
@@ -745,23 +998,23 @@
 		gap: 4rpx;
 	}
 
-	.rating-stars .star {
-		font-size: 28rpx;
+	.star {
+		font-size: 30rpx;
 		color: #ddd;
 	}
 
-	.rating-stars .star.active {
+	.star.active {
 		color: #FFC107;
 	}
 
 	.rating-count {
-		font-size: 24rpx;
-		color: #999;
+		font-size: 26rpx;
+		color: #888;
 	}
 
 	.comment-item {
-		padding: 20rpx 0;
-		border-bottom: 1rpx solid #f0f0f0;
+		padding: 24rpx 0;
+		border-bottom: 1rpx solid #efefef;
 	}
 
 	.comment-item:last-child {
@@ -771,14 +1024,15 @@
 	.comment-header {
 		display: flex;
 		align-items: center;
-		gap: 16rpx;
-		margin-bottom: 12rpx;
+		gap: 20rpx;
+		margin-bottom: 14rpx;
 	}
 
 	.comment-avatar {
-		width: 64rpx;
-		height: 64rpx;
+		width: 72rpx;
+		height: 72rpx;
 		border-radius: 50%;
+		background: #eee;
 	}
 
 	.comment-user-info {
@@ -786,9 +1040,9 @@
 	}
 
 	.comment-nickname {
-		font-size: 26rpx;
+		font-size: 28rpx;
+		color: #222;
 		font-weight: 500;
-		color: #333;
 		display: block;
 	}
 
@@ -797,7 +1051,7 @@
 	}
 
 	.star-small {
-		font-size: 22rpx;
+		font-size: 24rpx;
 		color: #ddd;
 		margin-right: 2rpx;
 	}
@@ -807,42 +1061,183 @@
 	}
 
 	.comment-time {
-		font-size: 22rpx;
+		font-size: 24rpx;
 		color: #999;
 	}
 
 	.comment-content {
-		font-size: 26rpx;
+		font-size: 28rpx;
 		color: #333;
-		line-height: 1.5;
-		margin-bottom: 12rpx;
+		line-height: 1.6;
+		margin-bottom: 16rpx;
 	}
 
 	.comment-images {
 		display: flex;
-		gap: 12rpx;
+		gap: 14rpx;
 		flex-wrap: wrap;
 	}
 
 	.comment-images image {
-		width: 160rpx;
-		height: 160rpx;
-		border-radius: 12rpx;
+		width: 170rpx;
+		height: 170rpx;
+		border-radius: 14rpx;
+		background: #f2f2f2;
 	}
 
 	.view-more-btn {
 		text-align: center;
-		padding: 20rpx 0 10rpx;
-		font-size: 26rpx;
+		padding: 26rpx 0 10rpx;
+		font-size: 28rpx;
 		color: #FF6B35;
 	}
 
-	.detail-card .title {
-		font-size: 28rpx;
-		font-weight: 500;
-		margin-bottom: 20rpx;
+	/* 店铺卡片 */
+	.merchant-entry {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		background: linear-gradient(135deg, #fff, #fff8f5);
+		padding: 36rpx;
+		margin-bottom: 24rpx;
+		border-radius: 26rpx;
+		border: 2rpx solid #ffe8dd;
+		box-shadow: 0 4rpx 26rpx rgba(255, 107, 53, 0.12);
 		position: relative;
+		overflow: hidden;
+		transition: all 0.2s ease;
+	}
+
+	.merchant-entry:active {
+		transform: scale(0.985);
+		box-shadow: 0 6rpx 36rpx rgba(255, 107, 53, 0.22);
+	}
+
+	.merchant-entry::before {
+		content: '';
+		position: absolute;
+		top: -70rpx;
+		left: -70rpx;
+		width: 180rpx;
+		height: 180rpx;
+		background: radial-gradient(circle, rgba(255, 107, 53, 0.07), transparent);
+		border-radius: 50%;
+	}
+
+	.merchant-entry::after {
+		content: '';
+		position: absolute;
+		bottom: -60rpx;
+		right: -60rpx;
+		width: 140rpx;
+		height: 140rpx;
+		background: radial-gradient(circle, rgba(255, 107, 53, 0.05), transparent);
+		border-radius: 50%;
+	}
+
+	.merchant-left {
+		display: flex;
+		align-items: center;
+		gap: 26rpx;
+		flex: 1;
+		z-index: 1;
+		position: relative;
+	}
+
+	.merchant-avatar-wrapper {
+		position: relative;
+	}
+
+	.merchant-avatar {
+		width: 120rpx;
+		height: 120rpx;
+		border-radius: 50%;
+		border: 4rpx solid #FF6B35;
+		background: #eee;
+	}
+
+	.merchant-badge {
+		position: absolute;
+		bottom: -6rpx;
+		left: 50%;
+		transform: translateX(-50%);
+		background: linear-gradient(135deg, #FF6B35, #ff8c42);
+		color: #fff;
+		font-size: 20rpx;
+		padding: 4rpx 20rpx;
+		border-radius: 30rpx;
+		font-weight: 400;
+		box-shadow: 0 2rpx 12rpx rgba(255, 107, 53, 0.3);
+	}
+
+	.merchant-name-row {
+		display: flex;
+		align-items: center;
+		gap: 16rpx;
+	}
+
+	.merchant-name {
+		font-size:30rpx;
+		font-weight: 500;
+		color: #1a1a1a;
+	}
+
+	.merchant-verified {
+		font-size: 24rpx;
+		color: #FF6B35;
+		background: #fff3e8;
+		padding: 4rpx 20rpx;
+		border-radius: 26rpx;
+		font-weight: 600;
+	}
+
+	.merchant-stats {
+		display: flex;
+		align-items: center;
+		gap: 14rpx;
+		margin-top: 12rpx;
+	}
+
+	.stat-item {
+		font-size: 28rpx;
+		color: #777;
+	}
+
+	.stat-divider {
+		color: #ddd;
+		font-size: 28rpx;
+	}
+
+	.merchant-right {
+		display: flex;
+		align-items: center;
+		gap: 6rpx;
+		padding: 18rpx 36rpx;
+		background: linear-gradient(135deg, #FF6B35, #ff8c42);
+		border-radius: 50rpx;
+		box-shadow: 0 4rpx 22rpx rgba(255, 107, 53, 0.32);
+		z-index: 1;
+	}
+
+	.merchant-btn {
+		font-size: 30rpx;
+		color: #fff;
+		font-weight: 600;
+	}
+
+	.merchant-arrow {
+		font-size: 40rpx;
+		color: #fff;
+	}
+
+	/* 商品详情 */
+	.detail-card .title {
+		font-size: 32rpx;
+		font-weight: 600;
+		color: #222;
 		padding-left: 20rpx;
+		position: relative;
+		margin-bottom: 26rpx;
 	}
 
 	.detail-card .title::before {
@@ -851,81 +1246,110 @@
 		left: 0;
 		top: 50%;
 		transform: translateY(-50%);
-		width: 6rpx;
-		height: 28rpx;
-		background-color: #FF6B35;
+		width: 8rpx;
+		height: 32rpx;
+		background: #FF6B35;
 		border-radius: 4rpx;
 	}
 
-	.detail-img {
-		width: 100%;
+	.content-text {
+		font-size: 30rpx;
+		color: #444;
+		line-height: 1.8;
+		display: block;
+		margin-bottom: 20rpx;
+		word-break: break-all;
 	}
 
+	.content-image {
+		width: 100%;
+		height: auto;
+		border-radius: 16rpx;
+		margin: 20rpx 0;
+		background: #f2f2f2;
+		display: block;
+	}
+
+	.empty-detail {
+		padding: 70rpx 0;
+		text-align: center;
+	}
+
+	.empty-text {
+		font-size: 28rpx;
+		color: #999;
+	}
+
+	/* 底部操作栏 */
 	.footer {
 		position: fixed;
-		bottom: 0;
 		left: 0;
 		right: 0;
-		background-color: white;
+		bottom: 0;
+		background: #fff;
 		display: flex;
 		align-items: center;
-		padding: 16rpx 24rpx;
-		border-top: 1rpx solid #f0f0f0;
-		gap: 16rpx;
+		padding: 20rpx 26rpx;
+		border-top: 1rpx solid #eeeeee;
 		z-index: 100;
+		gap: 18rpx;
 	}
 
 	.action-item {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		position: relative;
-		padding: 8rpx 0;
-		min-width: 80rpx;
+		min-width: 86rpx;
+		padding: 6rpx 0;
 	}
 
 	.action-icon {
-		font-size: 44rpx;
+		font-size: 48rpx;
 	}
 
 	.action-text {
-		font-size: 20rpx;
+		font-size: 22rpx;
 		color: #666;
-		margin-top: 4rpx;
-	}
-
-	.cart-badge {
-		position: absolute;
-		top: -8rpx;
-		right: 12rpx;
-		background-color: #FF4D4F;
-		color: white;
-		font-size: 20rpx;
-		border-radius: 20rpx;
-		padding: 0 8rpx;
-		min-width: 32rpx;
-		text-align: center;
+		margin-top: 6rpx;
 	}
 
 	.cart-btn,
 	.buy-btn {
 		flex: 1;
-		height: 80rpx;
-		line-height: 80rpx;
+		height: 86rpx;
+		line-height: 86rpx;
 		border-radius: 60rpx;
-		font-size: 28rpx;
+		font-size: 30rpx;
+		font-weight: 500;
 		border: none;
 		margin: 0;
+		transition: opacity 0.15s;
+	}
+
+	.cart-btn:active,
+	.buy-btn:active {
+		opacity: 0.85;
 	}
 
 	.cart-btn {
-		background-color: #FFF3E8;
+		background: #fff3e8;
 		color: #FF6B35;
 	}
 
 	.buy-btn {
-		background-color: #FF6B35;
-		color: white;
+		background: linear-gradient(135deg, #FF6B35, #ff8c42);
+		color: #fff;
+		box-shadow: 0 4rpx 18rpx rgba(255, 107, 53, 0.3);
+	}
+
+	.merchant-tip {
+		flex: 1;
+		text-align: center;
+		padding: 22rpx 0;
+		font-size: 28rpx;
+		color: #888;
+		background: #f5f5f7;
+		border-radius: 60rpx;
 	}
 
 	/* SKU弹窗 */
@@ -935,31 +1359,32 @@
 		left: 0;
 		right: 0;
 		bottom: 0;
-		background-color: rgba(0, 0, 0, 0.5);
+		background: rgba(0, 0, 0, 0.55);
 		z-index: 200;
 		display: flex;
 		align-items: flex-end;
 	}
 
 	.sku-popup {
-		background-color: white;
-		border-radius: 32rpx 32rpx 0 0;
-		padding: 30rpx;
-		max-height: 70vh;
 		width: 100%;
+		background: #fff;
+		border-radius: 36rpx 36rpx 0 0;
+		padding: 36rpx;
+		max-height: 72vh;
 	}
 
 	.popup-header {
 		display: flex;
-		gap: 20rpx;
-		margin-bottom: 30rpx;
+		gap: 24rpx;
+		margin-bottom: 36rpx;
 		position: relative;
 	}
 
 	.sku-img {
-		width: 160rpx;
-		height: 160rpx;
-		border-radius: 16rpx;
+		width: 170rpx;
+		height: 170rpx;
+		border-radius: 18rpx;
+		background: #f2f2f2;
 	}
 
 	.sku-price-info {
@@ -970,102 +1395,147 @@
 	}
 
 	.sku-price {
+		font-size: 44rpx;
+		font-weight: 700;
 		color: #FF6B35;
-		font-size: 40rpx;
-		font-weight: bold;
 	}
 
 	.sku-stock {
-		font-size: 24rpx;
-		color: #999;
-		margin-top: 8rpx;
+		font-size: 26rpx;
+		color: #888;
+		margin-top: 10rpx;
 	}
 
 	.close-btn {
 		position: absolute;
-		right: 0;
 		top: 0;
-		font-size: 48rpx;
+		right: 0;
+		font-size: 52rpx;
 		color: #999;
 		line-height: 1;
 	}
 
 	.sku-list {
-		max-height: 400rpx;
-	}
-
-	.sku-section {
-		margin-bottom: 24rpx;
+		max-height: 420rpx;
 	}
 
 	.sku-label {
-		font-size: 28rpx;
-		color: #333;
-		margin-bottom: 16rpx;
+		font-size: 30rpx;
+		color: #222;
+		margin-bottom: 20rpx;
 		display: block;
+		font-weight: 500;
 	}
 
 	.sku-options {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 16rpx;
+		gap: 20rpx;
 	}
 
 	.sku-option {
-		padding: 16rpx 32rpx;
-		background-color: #f5f5f5;
+		padding: 14rpx 30rpx;
+		background: #f5f5f7;
 		border-radius: 60rpx;
-		font-size: 26rpx;
-		color: #666;
+		font-size: 28rpx;
+		color: #555;
+		transition: all 0.18s;
 	}
 
 	.sku-option.active {
-		background-color: #FF6B35;
-		color: white;
+		background: #FF6B35;
+		color: #fff;
 	}
 
 	.quantity-section {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		margin: 30rpx 0;
+		margin: 36rpx 0;
 	}
 
 	.quantity-section .label {
-		font-size: 28rpx;
-		color: #333;
+		font-size: 30rpx;
+		color: #222;
+		font-weight: 500;
 	}
 
 	.quantity-control {
 		display: flex;
 		align-items: center;
-		gap: 24rpx;
+		gap: 30rpx;
 	}
 
 	.quantity-control .btn {
-		width: 56rpx;
-		height: 56rpx;
-		background-color: #f5f5f5;
-		border-radius: 8rpx;
+		width: 60rpx;
+		height: 60rpx;
+		background: #f5f5f7;
+		border-radius: 10rpx;
 		text-align: center;
-		line-height: 56rpx;
-		font-size: 36rpx;
+		line-height: 60rpx;
+		font-size: 40rpx;
+		color: #333;
 	}
 
 	.quantity-control .num {
-		font-size: 32rpx;
-		min-width: 60rpx;
+		font-size: 34rpx;
+		min-width: 66rpx;
 		text-align: center;
 	}
 
 	.confirm-btn {
-		background-color: #FF6B35;
-		color: white;
-		border-radius: 60rpx;
-		height: 88rpx;
-		line-height: 88rpx;
-		font-size: 32rpx;
-		margin: 0;
 		width: 100%;
+		height: 92rpx;
+		line-height: 92rpx;
+		border-radius: 60rpx;
+		background: linear-gradient(135deg, #FF6B35, #ff8c42);
+		color: #fff;
+		font-size: 34rpx;
+		font-weight: 600;
+		border: none;
+		box-shadow: 0 4rpx 20rpx rgba(255, 107, 53, 0.3);
+	}
+
+	/* 悬浮购物车 */
+	.float-cart {
+		position: fixed;
+		width: 104rpx;
+		height: 104rpx;
+		border-radius: 50%;
+		background: linear-gradient(135deg, #FF6B35, #ff8c42);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		box-shadow: 0 8rpx 36rpx rgba(255, 107, 53, 0.38);
+		z-index: 999;
+		touch-action: none;
+		transition: transform 0.18s ease;
+	}
+
+	.float-cart:active {
+		transform: scale(0.93);
+	}
+
+	.float-cart-icon {
+		font-size: 48rpx;
+		color: #fff;
+	}
+
+	.float-cart-badge {
+		position: absolute;
+		top: -10rpx;
+		right: -10rpx;
+		min-width: 40rpx;
+		height: 40rpx;
+		padding: 0 10rpx;
+		background: #ff4d4f;
+		color: #fff;
+		font-size: 24rpx;
+		font-weight: 700;
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border: 3rpx solid #fff;
 	}
 </style>

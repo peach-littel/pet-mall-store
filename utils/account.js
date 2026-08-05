@@ -46,7 +46,7 @@ export const getDeviceId = () => {
 				deviceId = `device_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
 			}
 			uni.setStorageSync(DEVICE_ID_KEY, deviceId)
-			console.log('生成新设备ID:', deviceId)
+			// console.log('生成新设备ID:', deviceId)
 		}
 		return deviceId
 	} catch (error) {
@@ -62,7 +62,7 @@ export const saveAccount = (accountInfo) => {
     const currentDeviceId = getDeviceId()
     
     // 确保 accountInfo 包含 userId
-    console.log('保存账号信息:', accountInfo)
+    // console.log('保存账号信息:', accountInfo)
     
     const existingIndex = accounts.findIndex(item => 
       item.type === accountInfo.type && 
@@ -96,7 +96,7 @@ export const saveAccount = (accountInfo) => {
     uni.setStorageSync(ACCOUNTS_KEY, accounts)
     uni.setStorageSync(CURRENT_ACCOUNT_KEY, accountInfo)
     
-    console.log('账号保存成功:', newAccount)
+    // console.log('账号保存成功:', newAccount)
   } catch (error) {
     console.error('保存账号失败', error)
   }
@@ -114,8 +114,8 @@ export const getAccounts = () => {
 		// 按最后登录时间排序
 		deviceAccounts.sort((a, b) => new Date(b.lastLoginTime) - new Date(a.lastLoginTime))
 
-		console.log('当前设备ID:', currentDeviceId)
-		console.log('当前设备账号:', deviceAccounts.length, '个')
+		// console.log('当前设备ID:', currentDeviceId)
+		// console.log('当前设备账号:', deviceAccounts.length, '个')
 
 		return deviceAccounts
 	} catch (error) {
@@ -150,7 +150,7 @@ export const deleteAccount = (accountId) => {
 		})
 
 		uni.setStorageSync(ACCOUNTS_KEY, accounts)
-		console.log('账号删除成功')
+		// console.log('账号删除成功')
 		return true
 	} catch (error) {
 		console.error('删除账号失败', error)
@@ -168,7 +168,7 @@ export const clearCurrentDeviceAccounts = () => {
 		accounts = accounts.filter(item => item.deviceId !== currentDeviceId)
 
 		uni.setStorageSync(ACCOUNTS_KEY, accounts)
-		console.log('当前设备所有账号已清除')
+		// console.log('当前设备所有账号已清除')
 		return true
 	} catch (error) {
 		console.error('清除账号失败', error)
@@ -182,7 +182,7 @@ export const clearAllAccounts = () => {
 		uni.removeStorageSync(ACCOUNTS_KEY)
 		uni.removeStorageSync(CURRENT_ACCOUNT_KEY)
 		// 注意：不删除 DEVICE_ID_KEY，保留设备ID
-		console.log('所有账号已清除')
+		// console.log('所有账号已清除')
 	} catch (error) {
 		console.error('清除账号失败', error)
 	}
@@ -201,10 +201,8 @@ export const getCurrentAccount = () => {
 export const resetDeviceId = () => {
 	try {
 		uni.removeStorageSync(DEVICE_ID_KEY)
-		console.log('设备ID已重置')
 		return getDeviceId()
 	} catch (error) {
-		console.error('重置设备ID失败', error)
 		return null
 	}
 }

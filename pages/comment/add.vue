@@ -1,7 +1,8 @@
 <template>
 	<view class="comment-add">
 		<view class="product-card">
-			<image :src="product?.coverImg" class="product-img" />
+			<!--使用 computed 处理图片URL -->
+			<image :src="productImageUrl" class="product-img" @error="onImageError" />
 			<view class="product-info">
 				<text class="product-name">{{ product?.name }}</text>
 				<text class="product-sku">{{ orderItem?.skuName || product?.name }}</text>
@@ -47,15 +48,19 @@
 
 <script setup>
 	import {
-		ref
+		ref,
+		computed
 	} from 'vue'
 	import {
 		onLoad
 	} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
+	import {
+		getImageUrl
+	} from '@/utils/image'
 
-	const BASE_URL = 'http://172.20.159.5:8080/api'
-	const IMAGE_BASE_URL = 'http://172.20.159.5:8080'
+	const BASE_URL = 'http://localhost:8080/api'
+	const IMAGE_BASE_URL = 'http://localhost:8080'
 
 	const orderId = ref(null)
 	const orderItemId = ref(null)
@@ -65,6 +70,44 @@
 	const content = ref('')
 	const images = ref([])
 	const submitting = ref(false)
+
+	// 计算属性：获取商品图片URL
+	const productImageUrl = computed(() => {
+		if (!product.value) return '/static/default-product.png'
+
+		let coverImg = product.value.coverImg
+
+		// 如果 coverImg 是 Proxy 或其他对象，转为字符串
+		if (typeof coverImg !== 'string') {
+			try {
+				coverImg = JSON.stringify(coverImg)
+			} catch (e) {
+				coverImg = String(coverImg || '')
+			}
+		}
+
+		// 如果是 JSON 数组字符串，取第一张
+		if (typeof coverImg === 'string' && coverImg.startsWith('[')) {
+			try {
+				const parsed = JSON.parse(coverImg)
+				if (Array.isArray(parsed) && parsed.length > 0) {
+					coverImg = parsed[0]
+				}
+			} catch (e) {
+				// 保持原样
+			}
+		}
+
+		// 使用 getImageUrl 处理
+		return getImageUrl(coverImg)
+	})
+
+	// 图片加载失败处理
+	const onImageError = (e) => {
+		console.error('商品图片加载失败:', productImageUrl.value)
+		// 可以设置默认图
+		// e.target.src = '/static/default-product.png'
+	}
 
 	// 加载订单商品信息
 	const loadOrderInfo = async () => {
@@ -81,7 +124,6 @@
 			const res = await request({
 				url: `/order/detail/${orderId.value}`
 			})
-			console.log('订单详情:', res.data)
 
 			const order = res.data
 			if (order.orderItems && order.orderItems.length > 0) {
@@ -96,14 +138,36 @@
 					orderItem.value = order.orderItems[0]
 				}
 
+				// 获取原始 productImg
+				let rawProductImg = orderItem.value.productImg
+
+				// 如果 rawProductImg 是 Proxy 或其他对象，转为字符串
+				if (typeof rawProductImg !== 'string') {
+					try {
+						rawProductImg = JSON.stringify(rawProductImg)
+					} catch (e) {
+						rawProductImg = String(rawProductImg || '')
+					}
+				}
+
+				// 处理封面图片 - 提取第一张
+				let coverImg = rawProductImg
+				if (typeof coverImg === 'string' && coverImg.startsWith('[')) {
+					try {
+						const parsed = JSON.parse(coverImg)
+						if (Array.isArray(parsed) && parsed.length > 0) {
+							coverImg = parsed[0]
+						}
+					} catch (e) {
+						// 不是 JSON，保持原样
+					}
+				}
+
 				product.value = {
 					id: orderItem.value.productId,
 					name: orderItem.value.productName,
-					coverImg: orderItem.value.productImg
+					coverImg: coverImg
 				}
-
-				console.log('商品信息:', product.value)
-				console.log('订单项:', orderItem.value)
 			} else {
 				uni.showToast({
 					title: '未找到商品信息',
@@ -111,7 +175,6 @@
 				})
 			}
 		} catch (error) {
-			console.error('加载订单信息失败', error)
 			uni.showToast({
 				title: '加载失败',
 				icon: 'none'
@@ -144,33 +207,30 @@
 			const token = uni.getStorageSync('token')
 
 			uni.uploadFile({
-				url: 'http://172.20.159.5:8080/api/upload/image',
+				url: 'http://localhost:8080/api/upload/image',
 				filePath: filePath,
 				name: 'file',
 				header: {
 					'Authorization': token || ''
 				},
 				success: (uploadRes) => {
-					console.log('上传响应原始数据:', uploadRes.data)
 					try {
 						const data = JSON.parse(uploadRes.data)
-						console.log('上传响应解析后:', data)
 
 						if (data.code === 200) {
-							// 后端返回的图片URL：http://172.20.159.5:8080/uploads/xxx.jpg
 							let imageUrl = data.data
-							console.log('图片URL:', imageUrl)
-							resolve(imageUrl)
+							if (typeof imageUrl === 'object' && imageUrl !== null) {
+								imageUrl = imageUrl.url || imageUrl.compressed || ''
+							}
+							resolve(String(imageUrl))
 						} else {
 							reject(new Error(data.msg || '上传失败'))
 						}
 					} catch (e) {
-						console.error('解析上传响应失败:', e)
 						reject(new Error('解析失败'))
 					}
 				},
 				fail: (err) => {
-					console.error('上传失败:', err)
 					reject(err)
 				}
 			})
@@ -206,16 +266,29 @@
 			let uploadedImages = []
 			for (let i = 0; i < images.value.length; i++) {
 				const img = images.value[i]
-				// 判断是否是网络图片（已上传过的）
-				const isServerImage = img.startsWith('http://172.20.159.5:8080/uploads/') ||
-					img.startsWith('https://172.20.159.5:8080/uploads/')
+				const isServerImage = img.startsWith('http://localhost:8080/uploads/') ||
+					img.startsWith('https://localhost:8080/uploads/')
 
 				if (isServerImage) {
 					uploadedImages.push(img)
 				} else {
 					try {
 						const uploadedUrl = await uploadImage(img)
-						uploadedImages.push(uploadedUrl)
+						if (typeof uploadedUrl === 'string') {
+							uploadedImages.push(uploadedUrl)
+						} else {
+							console.error('上传返回的不是字符串:', uploadedUrl)
+							if (uploadedUrl && typeof uploadedUrl === 'object') {
+								const url = uploadedUrl.url || uploadedUrl.compressed || ''
+								if (url) {
+									uploadedImages.push(url)
+								} else {
+									throw new Error('无法获取图片URL')
+								}
+							} else {
+								throw new Error('上传返回格式错误')
+							}
+						}
 					} catch (uploadError) {
 						console.error('图片上传失败:', uploadError)
 						uni.hideLoading()
@@ -229,18 +302,38 @@
 				}
 			}
 
+			const imagesStr = uploadedImages.filter(url => typeof url === 'string').join(',')
+
+			// 获取 productImg
+			let productImg = product.value?.coverImg || ''
+			if (typeof productImg !== 'string') {
+				try {
+					productImg = JSON.stringify(productImg)
+				} catch (e) {
+					productImg = String(productImg || '')
+				}
+			}
+			if (typeof productImg === 'string' && productImg.startsWith('[')) {
+				try {
+					const parsed = JSON.parse(productImg)
+					if (Array.isArray(parsed) && parsed.length > 0) {
+						productImg = parsed[0]
+					}
+				} catch (e) {
+					// 保持原样
+				}
+			}
+
 			const submitData = {
 				orderItemId: orderItem.value.id,
 				productId: product.value.id,
-				productName: product.value.name, // 商品名称
-				productImg: product.value.coverImg, // 商品图片
-				skuName: orderItem.value.skuName, // SKU名称
+				productName: product.value.name,
+				productImg: productImg,
+				skuName: orderItem.value.skuName || '',
 				score: score.value,
 				content: content.value.trim(),
-				images: uploadedImages.join(',')
+				images: imagesStr
 			}
-
-			console.log('提交评价数据:', submitData)
 
 			const res = await request({
 				url: '/comment/add',
@@ -253,7 +346,6 @@
 				title: '评价成功',
 				icon: 'success'
 			})
-			//触发事件通知订单列表刷新
 			uni.$emit('commentSuccess', {
 				orderId: orderId.value
 			})
@@ -274,7 +366,6 @@
 	}
 
 	onLoad((options) => {
-		console.log('评价页面加载参数:', options)
 
 		if (options.orderId) {
 			orderId.value = parseInt(options.orderId)
@@ -300,7 +391,6 @@
 		background-color: #f5f5f5;
 		padding: 20rpx;
 		padding-bottom: 160rpx;
-		/* 增加底部内边距，防止按钮遮挡 */
 	}
 
 	.product-card {
@@ -317,6 +407,7 @@
 		height: 160rpx;
 		border-radius: 12rpx;
 		flex-shrink: 0;
+		background-color: #f5f5f5;
 	}
 
 	.product-info {

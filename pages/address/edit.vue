@@ -424,6 +424,13 @@
 
 	.switch-item {
 		justify-content: space-between;
+		white-space: nowrap;  /*防止文字换行 */
+	}
+	
+	/* 调整 label 宽度，确保有足够空间 */
+	.switch-item .label {
+		width: auto;  /* 改为自动宽度，不固定 */
+		min-width: 160rpx;  /* 设置最小宽度 */
 	}
 
 	.save-btn {

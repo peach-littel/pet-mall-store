@@ -6,7 +6,8 @@
 				<text>综合排序</text>
 				<text class="arrow" :class="{ active: sortType !== 'default' }">▼</text>
 			</view>
-			<view class="filter-item" :class="{ active: sortType === 'price_asc' || sortType === 'price_desc' }" @click="sortByPrice">
+			<view class="filter-item" :class="{ active: sortType === 'price_asc' || sortType === 'price_desc' }"
+				@click="sortByPrice">
 				<text>价格</text>
 				<view class="price-arrow">
 					<text class="up" :class="{ active: sortType === 'price_asc' }">▲</text>
@@ -33,7 +34,7 @@
 		<view class="product-grid" v-if="productList.length > 0">
 			<view class="product-card" v-for="product in productList" :key="product.id"
 				@click="goToProduct(product.id)">
-				<image :src="product.coverImg" mode="aspectFill" class="product-img" />
+				<image :src="getFirstImage(product.coverImg)" mode="aspectFill" class="product-img" />
 				<view class="product-info">
 					<text class="product-name">{{ product.name }}</text>
 					<text class="product-price">¥{{ product.price }}</text>
@@ -56,13 +57,11 @@
 </template>
 
 <script setup>
-	import {
-		ref
-	} from 'vue'
-	import {
-		onLoad
-	} from '@dcloudio/uni-app'
+	import {ref} from 'vue'
+	import {onLoad} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
+	import {getImageUrl} from '@/utils/image' 
+	import { getProductList } from '@/api/product'
 
 	const productList = ref([])
 	const pageNum = ref(1)
@@ -74,52 +73,95 @@
 	const allCategories = ref([])
 	const sortType = ref('default')
 
-	const loadProducts = async (reset = false) => {
-		if (loading.value) return
-		if (reset) {
-			pageNum.value = 1
-			noMore.value = false
-			loading.value = true
-		} else if (noMore.value) {
-			return
-		} else {
-			loading.value = true
+	//获取第一张图片 - 使用 getImageUrl
+	const getFirstImage = (coverImg) => {
+		if (!coverImg) return ''
+
+		// 如果是数组，取第一个
+		if (Array.isArray(coverImg)) {
+			if (coverImg.length === 0) return ''
+			return getImageUrl(coverImg[0])
 		}
 
-		try {
-			const params = {
-				pageNum: pageNum.value,
-				pageSize: pageSize.value,
-				sortType: sortType.value
-			}
-			if (currentCategoryId.value) {
-				params.categoryId = currentCategoryId.value
-			}
-
-			console.log('请求参数:', params)
-
-			const res = await request({
-				url: '/product/list',
-				data: params
-			})
-			const newList = res.data.records || []
-			if (reset) {
-				productList.value = newList
-			} else {
-				productList.value = [...productList.value, ...newList]
+		if (typeof coverImg === 'string') {
+			// 1. 尝试 JSON 解析
+			try {
+				let cleanStr = coverImg
+				if (cleanStr.includes('\\"')) {
+					cleanStr = cleanStr.replace(/\\"/g, '"')
+				}
+				const parsed = JSON.parse(cleanStr)
+				if (Array.isArray(parsed) && parsed.length > 0) {
+					return getImageUrl(parsed[0])
+				}
+			} catch (e) {
+				// JSON解析失败，继续
 			}
 
-			noMore.value = newList.length < pageSize.value
-			if (newList.length > 0) {
-				pageNum.value++
+			// 2. 如果是逗号分隔的字符串
+			if (coverImg.includes(',') && !coverImg.startsWith('http')) {
+				const first = coverImg.split(',')[0].trim()
+				return getImageUrl(first)
 			}
-		} catch (error) {
-			console.error('加载商品失败', error)
-		} finally {
-			loading.value = false
+
+			// 3. 直接使用 getImageUrl 处理
+			return getImageUrl(coverImg)
 		}
+
+		return ''
 	}
 
+	const loadProducts = async (reset = false) => {
+	    if (loading.value) return
+	    if (reset) {
+	        pageNum.value = 1
+	        noMore.value = false
+	        loading.value = true
+	    } else if (noMore.value) {
+	        return
+	    } else {
+	        loading.value = true
+	    }
+	
+	    try {
+	        const userInfo = wx.getStorageSync('userInfo')
+	        let user = null
+	        try {
+	            user = userInfo ? JSON.parse(userInfo) : null
+	        } catch (e) {
+	            user = null
+	        }
+	        
+	        const params = {
+	            pageNum: pageNum.value,
+	            pageSize: pageSize.value,
+	            sortType: sortType.value
+	        }
+	        if (currentCategoryId.value) {
+	            params.categoryId = currentCategoryId.value
+	        }
+	        if (user && user.role === 1) {
+	            params.merchantId = user.id
+	        }
+	
+	        const res = await getProductList(params)
+	        const newList = res.data.records || []
+	        if (reset) {
+	            productList.value = newList
+	        } else {
+	            productList.value = [...productList.value, ...newList]
+	        }
+	
+	        noMore.value = newList.length < pageSize.value
+	        if (newList.length > 0) {
+	            pageNum.value++
+	        }
+	    } catch (error) {
+	        console.error('加载商品失败', error)
+	    } finally {
+	        loading.value = false
+	    }
+	}
 	const loadCategories = async () => {
 		try {
 			const res = await request({
@@ -205,7 +247,6 @@
 		color: #666;
 	}
 
-	/* 激活样式 */
 	.filter-item.active {
 		color: #FF6B35;
 	}
@@ -242,7 +283,6 @@
 		color: #FF6B35;
 	}
 
-	/* 分类水平滚动栏 */
 	.category-scroll {
 		background-color: white;
 		padding: 16rpx 0;

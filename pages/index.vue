@@ -134,7 +134,6 @@
 			})
 			seckillList.value = res.data || []
 		} catch (error) {
-			console.error('加载秒杀商品失败', error)
 			seckillList.value = []
 		}
 	}
@@ -249,7 +248,6 @@
 		if (countdownTimer) {
 			clearInterval(countdownTimer)
 			countdownTimer = null
-			console.log('倒计时定时器已清除')
 		}
 	})
 </script>

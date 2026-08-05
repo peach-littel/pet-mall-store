@@ -19,18 +19,20 @@
 						<text class="order-status" :style="{ color: getStatusColor(order.orderStatus) }">
 							{{ getStatusText(order.orderStatus) }}
 						</text>
-						<!-- 已评价标记 -->
-						<text v-if="order.orderStatus === 3 && order.hasCommented" class="comment-tag">已评价</text>
+						<!-- 已完成订单的评价标记 -->
+						<text v-if="order.orderStatus === 3 && order.hasCommented === true" class="comment-tag">已评价</text>
+						<text v-else-if="order.orderStatus === 3 && order.hasCommented === false" class="comment-tag uncommented">待评价</text>
 					</view>
 				</view>
 
 				<!-- 商品列表 -->
 				<view class="order-goods" v-for="item in order.orderItems" :key="item.id" @click="goToDetail(order.id)">
-					<image :src="item.productImg" class="goods-img" />
+					<image :src="getImageUrl(item.productImg)" class="goods-img" />
 					<view class="goods-info">
 						<view class="goods-name-wrapper">
 							<text class="goods-name">{{ item.productName }}</text>
-							<text v-if="item.commented" class="commented-badge">已评价</text>
+							<text v-if="item.commented === true" class="commented-badge">已评价</text>
+							<text v-else-if="order.orderStatus === 3 && item.commented === false" class="uncommented-badge">待评价</text>
 						</view>
 						<text class="goods-sku">{{ item.skuName || item.productName }}</text>
 						<view class="goods-bottom">
@@ -51,14 +53,19 @@
 					<button v-if="order.orderStatus === 0" class="action-btn cancel"
 						@click="cancelOrder(order)">取消订单</button>
 					<button v-if="order.orderStatus === 0" class="action-btn pay" @click="payOrder(order)">立即支付</button>
-					<button v-if="order.orderStatus === 1" class="action-btn" @click="contactService">联系客服</button>
+					<!-- 修改：联系客服传入 order 对象，并添加加载状态 -->
+					<button v-if="order.orderStatus === 1" class="action-btn" 
+						:disabled="contactLoading[order.id]"
+						@click="contactService(order)">
+						{{ contactLoading[order.id] ? '加载中...' : '联系客服' }}
+					</button>
 					<button v-if="order.orderStatus === 2" class="action-btn confirm"
 						@click="confirmOrder(order)">确认收货</button>
 					<!-- 已完成且未评价时显示评价按钮 -->
-					<button v-if="order.orderStatus === 3 && !order.hasCommented" class="action-btn comment"
+					<button v-if="order.orderStatus === 3 && order.hasCommented === false" class="action-btn comment"
 						@click="goToComment(order)">评价</button>
 					<!-- 已完成且已评价时显示已评价（禁用） -->
-					<button v-if="order.orderStatus === 3 && order.hasCommented" class="action-btn commented" disabled>
+					<button v-if="order.orderStatus === 3 && order.hasCommented === true" class="action-btn commented" disabled>
 						已评价
 					</button>
 					<button class="action-btn" @click="goToDetail(order.id)">查看详情</button>
@@ -92,6 +99,7 @@
 		onUnload
 	} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
+	import { getImageUrl } from '@/utils/image'
 
 	const tabs = [{
 			name: '全部',
@@ -122,6 +130,9 @@
 	const loading = ref(false)
 	const noMore = ref(false)
 	const refreshing = ref(false)
+	
+	// 联系客服的加载状态
+	const contactLoading = ref({})
 
 	// 获取状态文本
 	const getStatusText = (status) => {
@@ -169,10 +180,9 @@
 			if (currentTab.value !== 'all') {
 				params.status = currentTab.value
 			}
-
 			const res = await request({
 				url: '/order/myList',
-				data: params
+				params: params
 			})
 
 			const newList = res.data.records || []
@@ -237,7 +247,6 @@
 						await loadOrders(true)
 					} catch (error) {
 						uni.hideLoading()
-						console.error('取消订单失败', error)
 						uni.showToast({
 							title: '取消失败',
 							icon: 'none'
@@ -279,7 +288,6 @@
 						await loadOrders(true)
 					} catch (error) {
 						uni.hideLoading()
-						console.error('确认收货失败', error)
 						uni.showToast({
 							title: '操作失败',
 							icon: 'none'
@@ -297,11 +305,49 @@
 		})
 	}
 
-	// 联系客服
-	const contactService = () => {
-		uni.makePhoneCall({
-			phoneNumber: '4008888888'
-		})
+	//  联系客服（核心方法） 
+	const contactService = async (order) => {
+		// 防止重复点击
+		if (contactLoading.value[order.id]) return
+		
+		// 设置加载状态
+		contactLoading.value = { ...contactLoading.value, [order.id]: true }
+		
+		try {
+			// 调用后端接口获取商家信息
+			const res = await request({
+				url: `/order/merchant/${order.id}`,
+				method: 'GET'
+			})
+			
+			if (res.code === 200 && res.data) {
+				const { merchantId, merchantName, merchantAvatar } = res.data
+				
+				if (!merchantId) {
+					uni.showToast({ title: '商家信息缺失', icon: 'none' })
+					return
+				}
+				
+				// 处理头像URL
+				let avatar = merchantAvatar || ''
+				if (avatar && avatar.includes('localhost')) {
+					avatar = avatar.replace('localhost:8080', '10.220.73.5:8080')
+				}
+				
+				// 跳转到聊天页面
+				uni.navigateTo({
+					url: `/pages/chat/detail?partnerId=${merchantId}&partnerName=${encodeURIComponent(merchantName || '商家')}&partnerAvatar=${encodeURIComponent(avatar)}`
+				})
+			} else {
+				uni.showToast({ title: res.msg || '获取商家信息失败', icon: 'none' })
+			}
+		} catch (error) {
+			console.error('获取商家信息失败:', error)
+			uni.showToast({ title: '获取商家信息失败', icon: 'none' })
+		} finally {
+			// 清除加载状态
+			contactLoading.value = { ...contactLoading.value, [order.id]: false }
+		}
 	}
 
 	// 跳转详情
@@ -320,7 +366,6 @@
 
 	// 监听评价成功事件，刷新列表
 	const handleCommentSuccess = () => {
-		console.log('评价成功，刷新订单列表')
 		loadOrders(true)
 	}
 
@@ -329,22 +374,20 @@
 			currentTab.value = parseInt(options.status)
 		}
 		loadOrders(true)
-		// 添加事件监听
 		uni.$on('commentSuccess', handleCommentSuccess)
 	})
 
 	onShow(() => {
-		// 每次显示页面时刷新
 		loadOrders(true)
 	})
 
 	onUnload(() => {
-		// 移除事件监听
 		uni.$off('commentSuccess')
 	})
 </script>
 
 <style scoped>
+	/* 样式保持不变 */
 	.order-list {
 		height: 100vh;
 		background-color: #f5f5f5;
@@ -433,6 +476,29 @@
 		padding: 4rpx 12rpx;
 		border-radius: 20rpx;
 	}
+	
+	.comment-tag.uncommented {
+		background-color: #FAAD14;
+		color: white;
+	}
+
+	.commented-badge {
+		background-color: #52C41A;
+		color: white;
+		font-size: 20rpx;
+		padding: 4rpx 12rpx;
+		border-radius: 20rpx;
+		flex-shrink: 0;
+	}
+	
+	.uncommented-badge {
+		background-color: #FAAD14;
+		color: white;
+		font-size: 20rpx;
+		padding: 4rpx 12rpx;
+		border-radius: 20rpx;
+		flex-shrink: 0;
+	}
 
 	.order-goods {
 		display: flex;
@@ -460,6 +526,7 @@
 		display: flex;
 		align-items: center;
 		gap: 12rpx;
+		flex-wrap: wrap;
 	}
 
 	.goods-name {
@@ -468,15 +535,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.commented-badge {
-		background-color: #52C41A;
-		color: white;
-		font-size: 20rpx;
-		padding: 4rpx 12rpx;
-		border-radius: 20rpx;
-		flex-shrink: 0;
 	}
 
 	.goods-sku {

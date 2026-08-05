@@ -12,7 +12,7 @@
 		<!-- 评价列表 -->
 		<view class="comment-item" v-for="comment in commentList" :key="comment.id">
 			<view class="comment-header">
-				<image :src="comment.user?.avatar || '/static/default-avatar.png'" class="avatar" />
+				<image :src="getImageUrl(comment.user?.avatar)" class="avatar" />
 				<view class="user-info">
 					<text class="nickname">{{ comment.user?.nickname || '匿名用户' }}</text>
 					<view class="score">
@@ -24,14 +24,9 @@
 			<view class="comment-content">
 				<text>{{ comment.content }}</text>
 			</view>
-			<view class="comment-images" v-if="comment.images && comment.images.length > 0">
-				<image 
-				  v-for="(img, idx) in comment.images.split(',')" 
-				  :key="idx" 
-				  :src="img" 
-				  mode="aspectFill"
-				  @click="previewImage(idx, comment.images.split(','))"
-				/>
+			<view class="comment-images" v-if="comment.images">
+				<image v-for="(img, idx) in getCommentImages(comment.images)" :key="idx" :src="getImageUrl(img)"
+					mode="aspectFill" @click="previewImage(idx, getCommentImages(comment.images))" />
 			</view>
 			<view class="comment-footer">
 				<text class="sku">{{ comment.product?.name || '商品' }}</text>
@@ -61,6 +56,9 @@
 		onLoad
 	} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
+	import {
+		getImageUrl
+	} from '@/utils/image'
 
 	const commentList = ref([])
 	const productId = ref(null)
@@ -90,29 +88,24 @@
 	// 格式化时间（友好显示）
 	const formatTime = (dateTimeStr) => {
 		if (!dateTimeStr) return ''
-		
+
 		const date = new Date(dateTimeStr)
 		if (isNaN(date.getTime())) return ''
-		
+
 		const now = new Date()
-		const diff = Math.floor((now - date) / 1000) // 相差秒数
-		
-		// 1分钟内：刚刚
+		const diff = Math.floor((now - date) / 1000)
+
 		if (diff < 60) return '刚刚'
-		// 1小时内：X分钟前
 		if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`
-		// 24小时内：X小时前
 		if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`
-		// 7天内：X天前
 		if (diff < 604800) return `${Math.floor(diff / 86400)}天前`
-		
-		// 超过7天：显示具体日期
+
 		const year = date.getFullYear()
 		const month = String(date.getMonth() + 1).padStart(2, '0')
 		const day = String(date.getDate()).padStart(2, '0')
 		const hours = String(date.getHours()).padStart(2, '0')
 		const minutes = String(date.getMinutes()).padStart(2, '0')
-		
+
 		return `${year}-${month}-${day} ${hours}:${minutes}`
 	}
 
@@ -134,7 +127,6 @@
 				pageNum: pageNum.value,
 				pageSize: pageSize.value
 			}
-			// 关键修复：只有当值不为 null 时才添加参数
 			if (productId.value) {
 				params.productId = productId.value
 			}
@@ -146,7 +138,6 @@
 				url: '/comment/list',
 				data: params
 			})
-			console.log('评价列表返回数据:', res.data)
 
 			const newList = res.data.records || []
 			if (reset) {
@@ -165,10 +156,30 @@
 			loading.value = false
 		}
 	}
-	
-	// 图片加载失败时使用默认头像
-	const onImageError = (e) => {
-	  e.target.src = '/static/default-avatar.png'
+
+	// 获取评论图片列表
+	const getCommentImages = (images) => {
+		if (!images) return []
+		if (typeof images === 'string') {
+			// 如果是 JSON 数组字符串
+			try {
+				const parsed = JSON.parse(images)
+				if (Array.isArray(parsed)) {
+					return parsed
+				}
+			} catch (e) {
+				// 如果是逗号分隔的字符串
+				if (images.includes(',')) {
+					return images.split(',').filter(img => img.trim())
+				}
+				// 单张图片
+				return [images]
+			}
+		}
+		if (Array.isArray(images)) {
+			return images
+		}
+		return []
 	}
 
 	// 评分筛选
@@ -177,11 +188,30 @@
 		loadComments(true)
 	}
 
-	// 预览图片
+	//预览图片 - 使用 getImageUrl 处理后的完整URL
 	const previewImage = (index, images) => {
+		if (!images || images.length === 0) {
+			uni.showToast({
+				title: '暂无图片',
+				icon: 'none'
+			})
+			return
+		}
+
+		// 将图片URL转换为完整URL
+		const fullUrls = images.map(img => getImageUrl(img))
+
 		uni.previewImage({
-			urls: images,
-			current: index
+			urls: fullUrls,
+			current: index,
+			indicator: 'number',
+			fail: (err) => {
+				console.error('预览图片失败:', err)
+				uni.showToast({
+					title: '预览失败',
+					icon: 'none'
+				})
+			}
 		})
 	}
 
@@ -191,6 +221,7 @@
 		}
 		loadComments(true)
 	})
+
 	// 跳转首页
 	const goToHome = () => {
 		uni.switchTab({
@@ -294,6 +325,7 @@
 		width: 160rpx;
 		height: 160rpx;
 		border-radius: 12rpx;
+		background-color: #f5f5f5;
 	}
 
 	.comment-footer {

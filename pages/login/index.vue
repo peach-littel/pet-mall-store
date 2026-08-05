@@ -2,7 +2,7 @@
 	<view class="login">
 		<!-- Logo区域 -->
 		<view class="logo-area">
-			<image src="/static/logo.png" class="logo" mode="aspectFit" />
+			<image src="/static/icon/logo.png" class="logo" mode="aspectFit" />
 			<text class="app-name">宠物资讯</text>
 			<text class="slogan">品质宠物用品 · 用心服务</text>
 		</view>
@@ -91,71 +91,89 @@
 
 	// 快速登录
 	const quickLogin = async (account) => {
-		if (!agreeChecked.value) {
-			uni.showToast({
-				title: '请先阅读并同意用户协议',
-				icon: 'none'
-			})
-			return
-		}
-
-		uni.showLoading({
-			title: '登录中...',
-			mask: true
-		})
-
-		try {
-			const res = await request({
-				url: '/user/quickLogin',
-				method: 'POST',
-				data: {
-					userId: Number(account.userId),
-					type: account.type
-				}
-			})
-
-			if (res.code === 200) {
-				saveAccount({
-					...account,
-					lastLoginTime: new Date().toISOString(),
-					deviceId: getDeviceId()
-				})
-
-				uni.setStorageSync('token', res.data.token)
-				uni.setStorageSync('userInfo', JSON.stringify(res.data))
-
-				uni.hideLoading()
-				uni.showToast({
-					title: '登录成功',
-					icon: 'success'
-				})
-
-				uni.$emit('loginSuccess')
-
-				setTimeout(() => {
-					uni.switchTab({
-						url: '/pages/index/index'
-					})
-				}, 1000)
-			} else {
-				uni.hideLoading()
-				uni.showToast({
-					title: res.msg || '登录失败',
-					icon: 'none'
-				})
-				removeAccount(account)
-				loadAccounts()
-			}
-		} catch (error) {
-			uni.hideLoading()
-			console.error('快速登录失败:', error)
-			uni.showToast({
-				title: '登录失败',
-				icon: 'none'
-			})
-			removeAccount(account)
-			loadAccounts()
-		}
+	    if (!agreeChecked.value) {
+	        uni.showToast({
+	            title: '请先阅读并同意用户协议',
+	            icon: 'none'
+	        })
+	        return
+	    }
+	
+	    uni.showLoading({
+	        title: '登录中...',
+	        mask: true
+	    })
+	
+	    try {
+	        const res = await request({
+	            url: '/user/quickLogin',
+	            method: 'POST',
+	            data: {
+	                userId: Number(account.userId),
+	                type: account.type
+	            }
+	        })
+	
+	        if (res.code === 200) {
+	            //处理头像
+	            let userData = res.data
+	            let avatar = userData.avatar
+	            
+	            const isInvalidAvatar = !avatar || 
+	                avatar === '' || 
+	                avatar === 'null' || 
+	                avatar === 'undefined' ||
+	                (typeof avatar === 'string' && avatar.includes('[object Object]'))
+	            
+	            if (isInvalidAvatar) {
+	                avatar = '/static/icon/default-avatar.png'
+	            }
+	            userData.avatar = avatar
+	
+	            saveAccount({
+	                ...account,
+	                avatar: avatar,
+	                lastLoginTime: new Date().toISOString(),
+	                deviceId: getDeviceId()
+	            })
+	
+	            uni.setStorageSync('token', userData.token)
+	            uni.setStorageSync('userInfo', JSON.stringify(userData))
+	
+	            uni.hideLoading()
+	            uni.showToast({
+	                title: '登录成功',
+	                icon: 'success'
+	            })
+	
+	            uni.$emit('loginSuccess')
+				uni.$emit('refreshHome')
+				uni.$emit('refreshUser')  //刷新个人中心
+	
+	            setTimeout(() => {
+	                uni.switchTab({
+	                    url: '/pages/index/index'
+	                })
+	            }, 1000)
+	        } else {
+	            uni.hideLoading()
+	            uni.showToast({
+	                title: res.msg || '登录失败',
+	                icon: 'none'
+	            })
+	            removeAccount(account)
+	            loadAccounts()
+	        }
+	    } catch (error) {
+	        uni.hideLoading()
+	        console.error('快速登录失败:', error)
+	        uni.showToast({
+	            title: '登录失败',
+	            icon: 'none'
+	        })
+	        removeAccount(account)
+	        loadAccounts()
+	    }
 	}
 
 	// 微信登录

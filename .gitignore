@@ -1,4 +1,75 @@
+# ===== 依赖 =====
 node_modules/
 unpackage/
+vendor/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# ===== 环境变量（最重要！） =====
+.env
+.env.local
+.env.production
+.env.development
+.env.test
+
+# ===== 编译构建产物 =====
+dist/
+build/
+dev-dist/
+.tea/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ===== IDE 配置 =====
+.vscode/
+.idea/
 .hbuilderx/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.iml
+
+# ===== 操作系统文件 =====
 .DS_Store
+Thumbs.db
+*.tmp
+*.temp
+
+# ===== 本地开发配置 =====
+*.local
+*.backup
+*.bak
+
+# ===== 测试覆盖率 =====
+coverage/
+.nyc_output/
+
+# ===== 缓存目录 =====
+.cache/
+.temp/
+.tmp/
+
+# ===== 构建工具缓存 =====
+.eslintcache
+.prettiercache
+.stylelintcache
+
+# ===== 微信小程序 =====
+project.private.config.json
+
+# ===== Git Hooks =====
+.husky/_
+
+# ===== 类型定义 =====
+# typings/

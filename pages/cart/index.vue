@@ -6,7 +6,7 @@
 				<view class="checkbox" @click="toggleCheck(item)">
 					<view :class="['check-icon', item.isChecked === 1 ? 'checked' : '']"></view>
 				</view>
-				<image :src="item.productImg" class="item-img" @click="goToProduct(item.productId)" />
+				<image :src="getFirstImage(item.productImg)" class="item-img" @click="goToProduct(item.productId)" mode="aspectFill" />
 				<view class="item-info">
 					<text class="item-name" @click="goToProduct(item.productId)">{{ item.productName }}</text>
 					<text class="item-sku">{{ item.skuName }}</text>
@@ -61,6 +61,24 @@
 
 	const cartList = ref([])
 
+	// 获取第一张图片（解析 JSON 数组或直接返回 URL）
+	const getFirstImage = (productImg) => {
+		if (!productImg) return ''
+		// 如果是字符串且不是 JSON 数组格式
+		if (typeof productImg === 'string' && !productImg.startsWith('[')) {
+			return productImg
+		}
+		try {
+			const images = JSON.parse(productImg)
+			if (Array.isArray(images) && images.length > 0) {
+				return images[0]
+			}
+			return productImg
+		} catch (e) {
+			return productImg
+		}
+	}
+
 	const totalPrice = computed(() => {
 		return cartList.value
 			.filter(item => item.isChecked === 1)
@@ -96,7 +114,6 @@
 		}
 	}
 
-	// 修复：使用 params 传递参数
 	const toggleCheck = async (item) => {
 		const newChecked = item.isChecked === 1 ? 0 : 1
 		try {
@@ -106,7 +123,7 @@
 				params: {
 					cartId: item.id,
 					isChecked: newChecked
-				} // 使用 params 而不是 data
+				}
 			})
 			item.isChecked = newChecked
 		} catch (error) {
@@ -114,7 +131,6 @@
 		}
 	}
 
-	// 修复：全选使用 params
 	const toggleAllCheck = async () => {
 		const newChecked = isAllChecked.value ? 0 : 1
 		try {
@@ -125,7 +141,7 @@
 					params: {
 						cartId: item.id,
 						isChecked: newChecked
-					} // 使用 params
+					}
 				})
 				item.isChecked = newChecked
 			}
@@ -134,7 +150,6 @@
 		}
 	}
 
-	// 修复：更新数量使用 params
 	const updateNum = async (item, delta) => {
 		const newNum = item.num + delta
 		if (newNum < 1) return
@@ -152,7 +167,7 @@
 				params: {
 					cartId: item.id,
 					num: newNum
-				} // 使用 params
+				}
 			})
 			item.num = newNum
 			await loadCart()
@@ -161,7 +176,6 @@
 		}
 	}
 
-	// 删除商品使用路径参数
 	const deleteItem = (item) => {
 		uni.showModal({
 			title: '提示',
@@ -343,7 +357,6 @@
 		color: #999;
 	}
 
-	/* 优化后的空购物车样式 */
 	.empty-cart {
 		display: flex;
 		flex-direction: column;

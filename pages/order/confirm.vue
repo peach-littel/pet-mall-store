@@ -18,17 +18,45 @@
 			<image src="/static/enter.png" class="arrow-icon" />
 		</view>
 
-		<!-- 商品列表 -->
+		<!-- 商品清单 - 按店铺分组 -->
 		<view class="goods-card">
 			<view class="card-title">商品清单</view>
-			<view class="goods-item" v-for="item in orderItems" :key="item.skuId">
-				<image :src="item.productImg" class="goods-img" />
-				<view class="goods-info">
-					<text class="goods-name">{{ item.productName }}</text>
-					<text class="goods-sku">{{ item.skuName }}</text>
-					<view class="goods-bottom">
-						<text class="goods-price">¥{{ item.price }}</text>
-						<text class="goods-num">x{{ item.num }}</text>
+			
+			<!-- 按店铺分组 -->
+			<view class="shop-group" v-for="(group, index) in groupedItems" :key="index">
+				<!-- 店铺标题 -->
+				<view class="shop-group-header" @click="goToMerchantShop(group.merchantId)">
+					<!-- 店铺头像 -->
+					<image 
+						:src="group.merchantAvatar || '/static/default-shop.png'" 
+						class="shop-group-avatar"
+						mode="aspectFill"
+					/>
+					<!-- 店铺名称和标识 -->
+					<view class="shop-name-wrapper">
+						<view class="shop-badge">
+							<text class="shop-badge-icon">🏪</text>
+							<text class="shop-badge-text">店铺</text>
+						</view>
+						<text class="shop-group-name">{{ group.merchantName || '官方自营' }}</text>
+					</view>
+					<!-- 进入店铺按钮 -->
+					<view class="shop-enter-btn">
+						<text class="shop-enter-text">进店</text>
+						<text class="shop-group-arrow">›</text>
+					</view>
+				</view>
+				
+				<!-- 该店铺的商品列表 -->
+				<view class="goods-item" v-for="item in group.items" :key="item.skuId">
+					<image :src="getImageUrl(item.productImg)" class="goods-img" />
+					<view class="goods-info">
+						<text class="goods-name">{{ item.productName }}</text>
+						<text class="goods-sku">{{ item.skuName }}</text>
+						<view class="goods-bottom">
+							<text class="goods-price">¥{{ item.price }}</text>
+							<text class="goods-num">x{{ item.num }}</text>
+						</view>
 					</view>
 				</view>
 			</view>
@@ -83,6 +111,7 @@
 		onUnload
 	} from '@dcloudio/uni-app'
 	import request from '@/utils/request'
+	import { getImageUrl } from '@/utils/image'
 
 	const cartIds = ref([])
 	const skuId = ref(null)
@@ -98,8 +127,19 @@
 		return orderItems.value.reduce((sum, item) => sum + (item.price * item.num), 0).toFixed(2)
 	})
 
+	// 根据商品是否包邮来计算运费
 	const freightPrice = computed(() => {
-		return parseFloat(totalPrice.value) >= 88 ? '0.00' : '10.00'
+		const allFreeShipping = orderItems.value.every(item => item.isFreeShipping === 1)
+		
+		if (allFreeShipping && orderItems.value.length > 0) {
+			return '0.00'
+		}
+		
+		if (parseFloat(totalPrice.value) >= 88) {
+			return '0.00'
+		}
+		
+		return '10.00'
 	})
 
 	const discountPrice = computed(() => {
@@ -110,6 +150,39 @@
 		return (parseFloat(totalPrice.value) + parseFloat(freightPrice.value) - parseFloat(discountPrice.value))
 			.toFixed(2)
 	})
+
+	// 按店铺分组
+	const groupedItems = computed(() => {
+		const items = orderItems.value
+		if (!items || items.length === 0) return []
+		
+		const groups = {}
+		items.forEach(item => {
+			const key = item.merchantId || 'self'
+			if (!groups[key]) {
+				groups[key] = {
+					merchantId: item.merchantId,
+					merchantName: item.merchantName || '官方自营',
+					merchantAvatar: item.merchantAvatar || '',
+					items: []
+				}
+			}
+			groups[key].items.push(item)
+		})
+		
+		return Object.values(groups)
+	})
+
+	//跳转到商家店铺
+	const goToMerchantShop = (merchantId) => {
+		if (!merchantId) {
+			uni.showToast({ title: '该商品为平台自营', icon: 'none' })
+			return
+		}
+		uni.navigateTo({
+			url: `/pages/merchant/shop?merchantId=${merchantId}`
+		})
+	}
 
 	// 获取默认地址
 	const loadDefaultAddress = async () => {
@@ -124,7 +197,6 @@
 			} else if (addresses.length > 0) {
 				selectedAddress.value = addresses[0]
 			}
-			console.log('地址已刷新:', selectedAddress.value)
 		} catch (error) {
 			console.error('获取地址失败', error)
 		}
@@ -139,7 +211,6 @@
 
 	// 监听地址选择事件
 	const onAddressSelected = (address) => {
-		console.log('收到地址选择事件:', address)
 		selectedAddress.value = address
 	}
 
@@ -153,49 +224,57 @@
 			// 从购物车结算
 			if (cartIds.value.length > 0) {
 				const cartIdsStr = cartIds.value.join(',')
-				console.log('从购物车加载，cartIds:', cartIdsStr)
 				const res = await request({
 					url: `/cart/selected?cartIds=${cartIdsStr}`
 				})
-				console.log('购物车商品数据:', res.data)
-				orderItems.value = res.data.map(item => ({
-					...item,
-					productName: item.productName,
-					productImg: item.productImg,
-					skuName: item.skuName,
-					price: item.skuPrice,
-					skuId: item.skuId,
-					productId: item.productId,
-					num: item.num
+				orderItems.value = await Promise.all(res.data.map(async (item) => {
+					//获取商品详情，获取商家信息
+					const productRes = await request({
+						url: `/product/detail/${item.productId}`
+					})
+					const product = productRes.data
+					return {
+						...item,
+						productName: item.productName,
+						productImg: item.productImg,
+						skuName: item.skuName,
+						price: item.skuPrice,
+						skuId: item.skuId,
+						productId: item.productId,
+						num: item.num,
+						isFreeShipping: item.isFreeShipping || 0,
+						merchantId: product.merchantId || item.merchantId,
+						merchantName: product.merchantName || item.merchantName || '官方自营',
+						merchantAvatar: product.merchantAvatar || item.merchantAvatar || ''
+					}
 				}))
-				console.log('orderItems 设置后:', orderItems.value)
 			}
 			// 直接购买
 			else if (skuId.value && productId.value) {
-				console.log('直接购买，skuId:', skuId.value, 'productId:', productId.value)
 				const productRes = await request({
 					url: `/product/detail/${productId.value}`
 				})
 				const skuRes = await request({
 					url: `/product/sku/${skuId.value}`
 				})
-				console.log('商品信息:', productRes.data)
-				console.log('SKU信息:', skuRes.data)
+				const product = productRes.data
 				orderItems.value = [{
 					productId: productId.value,
-					productName: productRes.data.name,
-					productImg: productRes.data.coverImg,
+					productName: product.name,
+					productImg: product.coverImg,
 					skuId: skuId.value,
 					skuName: skuRes.data.skuName,
 					price: skuRes.data.skuPrice,
-					num: num.value
+					num: num.value,
+					isFreeShipping: product.isFreeShipping || 0,
+					merchantId: product.merchantId,
+					merchantName: product.merchantName || '官方自营',
+					merchantAvatar: product.merchantAvatar || ''
 				}]
-				console.log('orderItems 设置后:', orderItems.value)
 			} else {
 				console.log('没有商品信息，cartIds和skuId都为空')
 			}
 		} catch (error) {
-			console.error('加载商品失败', error)
 			uni.showToast({
 				title: '加载失败',
 				icon: 'none'
@@ -217,7 +296,6 @@
 		}
 
 		if (!orderItems.value || orderItems.value.length === 0) {
-			console.error('orderItems 为空')
 			uni.showToast({
 				title: '请选择商品',
 				icon: 'none'
@@ -254,7 +332,6 @@
 				duration: 1000
 			})
 
-			// 跳转到订单详情页进行支付
 			setTimeout(() => {
 				uni.redirectTo({
 					url: `/pages/order/detail?id=${res.data.id}&pay=true`
@@ -262,7 +339,6 @@
 			}, 1000)
 		} catch (error) {
 			uni.hideLoading()
-			console.error('提交订单失败:', error)
 			uni.showToast({
 				title: error.msg || '提交失败',
 				icon: 'none'
@@ -274,45 +350,35 @@
 
 	// 页面加载
 	onLoad((options) => {
-		console.log('确认订单页面加载', options)
 		if (options.cartIds) {
 			cartIds.value = options.cartIds.split(',').map(Number)
-			console.log('从购物车结算, cartIds:', cartIds.value)
 		}
 		if (options.skuId) {
 			skuId.value = parseInt(options.skuId)
-			console.log('直接购买, skuId:', skuId.value)
 		}
 		if (options.num) {
 			num.value = parseInt(options.num)
-			console.log('数量:', num.value)
 		}
 		if (options.productId) {
 			productId.value = parseInt(options.productId)
-			console.log('商品ID:', productId.value)
 		}
 	
-		// 监听地址选择事件
 		uni.$on('addressSelected', onAddressSelected)
 		
 		loadDefaultAddress()
 		loadOrderItems()
 	})
 
-	// 每次显示页面时刷新地址（从地址页返回时更新）
 	onShow(() => {
-		console.log('确认订单页面显示，刷新地址')
 		loadDefaultAddress()
 	})
 
-	// 页面卸载时移除监听
 	onUnload(() => {
 		uni.$off('addressSelected', onAddressSelected)
 	})
 </script>
 
 <style scoped>
-	/* 样式保持不变 */
 	.order-confirm {
 		min-height: 100vh;
 		background-color: #f5f5f5;
@@ -397,21 +463,165 @@
 		border-bottom: 1rpx solid #f0f0f0;
 	}
 
+	.shop-group {
+		margin-bottom: 24rpx;
+		background: #ffffff;
+		border-radius: 16rpx;
+		padding: 0 16rpx 8rpx 16rpx;
+		box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+	}
+
+	.shop-group:last-child {
+		margin-bottom: 0;
+	}
+
+	/* 店铺标题 */
+	.shop-group-header {
+		display: flex;
+		align-items: flex-start;
+		gap: 14rpx;
+		padding: 16rpx 0 14rpx 0;
+		margin-bottom: 8rpx;
+		border-bottom: 2rpx solid #f5f5f5;
+		cursor: pointer;
+		width: 100%;
+		height: 70px;
+		background: linear-gradient(135deg, #FFF8F5 0%, #FFEEE6 100%);
+		border-radius: 12rpx 12rpx 0 0;
+		padding-left: 16rpx;
+		padding-right: 16rpx;
+		box-sizing: border-box;
+	}
+
+	.shop-group-header:active {
+		opacity: 0.8;
+	}
+
+	.shop-group-avatar {
+		width: 90rpx;
+		height: 90rpx;
+		border-radius: 50%;
+		background: #f0f0f0;
+		flex-shrink: 0;
+		border: 3rpx solid #FF6B35;
+		object-fit: cover;
+		margin-top: 2rpx;
+	}
+
+	.shop-name-wrapper {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 10rpx;
+		min-width: 0;
+		padding-right: 10rpx;
+	}
+
+	.shop-badge {
+		display: flex;
+		align-items: center;
+		gap: 4rpx;
+		background: linear-gradient(135deg, #FF6B35, #FF8C42);
+		padding: 5rpx 15rpx 5rpx 10rpx;
+		border-radius: 20rpx;
+		flex-shrink: 0;
+	}
+
+	.shop-badge-icon {
+		font-size: 18rpx;
+		color: #fff;
+	}
+
+	.shop-badge-text {
+		font-size: 16rpx;
+		color: #fff;
+		font-weight: 600;
+	}
+
+	.shop-group-name {
+		font-size: 30rpx;
+		font-weight: 700;
+		color: #1a1a2e;
+		letter-spacing: 0.5rpx;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		width: 100%;
+		max-width: 100%;
+	}
+
+	.shop-enter-btn {
+		display: flex;
+		align-items: center;
+		gap: 2rpx;
+		background: linear-gradient(135deg, #FF6B35, #FF8C42);
+		padding: 8rpx 16rpx 8rpx 20rpx;
+		border-radius: 30rpx;
+		flex-shrink: 0;
+		margin-top: 4rpx;
+		box-shadow: 0 4rpx 16rpx rgba(255, 107, 53, 0.25);
+		transition: all 0.2s;
+	}
+
+	.shop-enter-btn:active {
+		transform: scale(0.95);
+		opacity: 0.85;
+	}
+
+	.shop-enter-text {
+		font-size: 22rpx;
+		color: #fff;
+		font-weight: 600;
+	}
+
+	.shop-group-arrow {
+		font-size: 28rpx;
+		color: #fff;
+		font-weight: 300;
+		margin-left: 2rpx;
+	}
+
 	.goods-item {
 		display: flex;
 		gap: 20rpx;
-		padding: 20rpx 0;
+		padding: 16rpx 16rpx 16rpx 20rpx;
 		border-bottom: 1rpx solid #f5f5f5;
+		position: relative;
+		background: #fffef4;
+		border-radius: 12rpx;
+		margin-bottom: 8rpx;
+		/* margin-left: 104rpx; */
+		box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.1);
+		transition: all 0.2s ease;
 	}
 
 	.goods-item:last-child {
 		border-bottom: none;
+		margin-bottom: 0;
+	}
+
+	.goods-item:active {
+		transform: scale(0.98);
+		box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.06);
+	}
+
+	.goods-item::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 16rpx;
+		bottom: 16rpx;
+		width: 4rpx;
+		border-radius: 4rpx;
+		opacity: 0.6;
 	}
 
 	.goods-img {
 		width: 160rpx;
 		height: 160rpx;
 		border-radius: 12rpx;
+		flex-shrink: 0;
 	}
 
 	.goods-info {
@@ -419,6 +629,7 @@
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
+		gap: 4rpx;
 	}
 
 	.goods-name {
